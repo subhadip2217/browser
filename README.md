@@ -1,106 +1,122 @@
-# Equation Grapher
+# Private Chat 💬
 
-An interactive web platform that lets you **draw beautiful mathematical graphs from equations** — with smooth animated drawing.
+A private, Instagram-style dark-themed chat app for two people.
 
-Perfect for learning, exploring curves, or just watching math come to life.
-
-![License](https://img.shields.io/badge/license-MIT-blue)
-![Pure HTML/CSS/JS](https://img.shields.io/badge/stack-HTML%20%2B%20CSS%20%2B%20JS-orange)
+Built with pure HTML, CSS & JavaScript + Firebase (Auth, Firestore, Storage, FCM).
 
 ## Features
 
-- **Three equation modes**
-  - Explicit: `y = f(x)`
-  - Parametric: `x(t)`, `y(t)`
-  - Polar: `r(θ)`
-- **Animated drawing** — curves are drawn progressively so you can watch them form
-- **Gallery of classic & beautiful curves**
-  - Heart of Love
-  - Rose curves
-  - Cardioid
-  - Butterfly curve
-  - Archimedean Spiral
-  - Lemniscate (∞)
-  - Lissajous figures
-  - and more…
-- Real-time color, thickness and animation speed controls
-- Dark / Light theme
-- Export graph as PNG
-- Fully responsive
-- Zero backend — works offline after first load
-- Powered by [math.js](https://mathjs.org/) for safe expression evaluation
+- **Dark Instagram-like UI** — black background, rounded bubbles, smooth animations
+- **Real-time messaging**
+- **Photos & Videos** — upload from gallery or camera
+- **Voice notes** — hold to record, release to send
+- **Typing indicators**
+- **Read receipts** (blue ticks)
+- **Push notifications** (basic FCM setup included)
+- Email/password authentication
+- Fully responsive (works on phone & desktop)
 
-## Live Demo
+## Quick Start
 
-After you push this repo to GitHub:
+### 1. Create a free Firebase project
 
-1. Go to **Settings → Pages**
-2. Source: Deploy from branch `main` / root
-3. Your site will be available at `https://yourusername.github.io/equation-grapher`
+1. Go to [https://console.firebase.google.com](https://console.firebase.google.com)
+2. Create a new project
+3. Enable **Authentication** → Sign-in method → **Email/Password**
+4. Create a **Firestore Database** (start in test mode for now, then lock rules down)
+5. Enable **Storage**
+6. (Optional but recommended) Enable **Cloud Messaging** for push notifications
+7. Project Settings → Your apps → Add web app → copy the `firebaseConfig` object
 
-## How to Use
+### 2. Add your Firebase config
 
-1. **Pick from Gallery**  
-   Click any curve on the left. It will slowly draw itself while showing the equation and a short description.
+Open `firebase-config.js` and replace the placeholder with your real config.
 
-2. **Write your own equation**
-   - Choose mode (y=, Parametric, or Polar)
-   - Type the expression(s)
-   - Click **Plot** or **Animate**
+### 3. Firestore Security Rules
 
-3. **Tips**
-   - Use `t` or `theta` as the parameter
-   - Examples:
-     - `sin(x) * x`
-     - `16*sin(t)^3` and `13*cos(t)-5*cos(2*t)-2*cos(3*t)-cos(4*t)` (heart)
-     - `1 + cos(theta)` (cardioid)
+Firebase Console → Firestore → Rules:
+
+```
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /users/{userId} {
+      allow read, write: if request.auth != null && request.auth.uid == userId;
+    }
+    match /chats/{chatId} {
+      allow read, write: if request.auth != null;
+    }
+    match /chats/{chatId}/messages/{messageId} {
+      allow read, write: if request.auth != null;
+    }
+    match /typing/{docId} {
+      allow read, write: if request.auth != null;
+    }
+  }
+}
+```
+
+Storage rules (Storage → Rules):
+
+```
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    match /chat-media/{allPaths=**} {
+      allow read, write: if request.auth != null;
+    }
+  }
+}
+```
+
+### 4. Run locally
+
+```bash
+python -m http.server 8000
+# or
+npx serve .
+```
+
+Open http://localhost:8000
+
+### 5. Deploy
+
+**GitHub Pages**
+1. Settings → Pages → Source: Deploy from branch `main` / root
+2. Live at `https://subhadip2217.github.io/equation-grapher`
+
+**Vercel** — import the repo (no build command needed).
+
+> Push notifications work reliably only on HTTPS.
+
+## How to use with your partner
+
+1. Both open the site
+2. Create accounts with different emails
+3. You automatically join the same private chat room
+4. Start chatting (text, photos, videos, voice notes)
 
 ## Project Structure
 
 ```
-equation-grapher/
-├── index.html      # Main page
-├── style.css       # Styling + themes
-├── script.js       # All logic (canvas, animation, gallery)
-└── README.md
+├── index.html
+├── style.css
+├── app.js
+├── firebase-config.js   ← paste your keys here
+├── README.md
+└── LICENSE
 ```
 
-## Local Development
+## Security Notes
 
-Just open `index.html` in a modern browser, or use a simple local server:
-
-```bash
-# Python
-python -m http.server 8000
-
-# or Node
-npx serve .
-```
-
-Then visit `http://localhost:8000`.
-
-## Customization Ideas
-
-- Add more curves to the `gallery` array in `script.js`
-- Change default colors / scales
-- Add sound effects while drawing
-- Support implicit equations
-- Add zoom & pan with mouse
-- Save favorite equations to localStorage
-- Generate shareable links with URL parameters
-
-## Tech Stack
-
-- Vanilla HTML, CSS & JavaScript
-- Canvas API for rendering
-- [math.js](https://cdnjs.cloudflare.com/ajax/libs/mathjs/) (CDN)
-
-No frameworks, no build step.
+- Keep the repository private if possible, or restrict Firebase keys by domain.
+- Tighten the Firestore & Storage rules after testing.
+- This is meant for private use only.
 
 ## License
 
-MIT — feel free to use, modify and share.
+MIT
 
 ---
 
-Made with ❤️ and mathematics.
+Made for private conversations ❤️

@@ -2,39 +2,44 @@
 
 A private, Instagram-style dark-themed chat app for two people.
 
-Built with pure HTML, CSS & JavaScript + Firebase (Auth, Firestore, Storage, FCM).
+Built with pure HTML, CSS & JavaScript + Firebase (Auth + Firestore).
 
-## Features
+> **Current mode: Text-only** (free Spark plan)  
+> Photos, videos and voice notes are disabled because Firebase Storage requires the Blaze plan.  
+> You can enable media later by upgrading to Blaze — the code is ready for it.
 
-- **Dark Instagram-like UI** — black background, rounded bubbles, smooth animations
-- **Real-time messaging**
-- **Photos & Videos** — upload from gallery or camera
-- **Voice notes** — hold to record, release to send
+## Features (available now)
+
+- **Dark Instagram-like UI**
+- **Real-time text messaging**
 - **Typing indicators**
-- **Read receipts** (blue ticks)
-- **Push notifications** (basic FCM setup included)
+- **Read receipts** (blue double ticks)
 - Email/password authentication
-- Fully responsive (works on phone & desktop)
+- Fully responsive
 
 ## Quick Start
 
-### 1. Create a free Firebase project
+### 1. Firebase setup (you already created the project “chatty”)
 
-1. Go to [https://console.firebase.google.com](https://console.firebase.google.com)
-2. Create a new project
-3. Enable **Authentication** → Sign-in method → **Email/Password**
-4. Create a **Firestore Database** (start in test mode for now, then lock rules down)
-5. Enable **Storage**
-6. (Optional but recommended) Enable **Cloud Messaging** for push notifications
-7. Project Settings → Your apps → Add web app → copy the `firebaseConfig` object
+1. **Add a Web app**
+   - Project Overview → **+ Add app** → Web (`</>`)
+   - Register the app and **copy the `firebaseConfig` object**
 
-### 2. Add your Firebase config
+2. **Enable Authentication**
+   - Build → Authentication → Get started
+   - Sign-in method → **Email/Password** → Enable → Save
 
-Open `firebase-config.js` and replace the placeholder with your real config.
+3. **Create Firestore Database**
+   - Build → Firestore Database → Create database
+   - Start in **test mode** → Choose location → Enable
 
-### 3. Firestore Security Rules
+4. **Paste your config**
+   - Open `firebase-config.js` in this repo
+   - Replace the placeholder with the real config you copied
 
-Firebase Console → Firestore → Rules:
+### 2. Firestore Security Rules
+
+Firestore Database → **Rules** tab → paste this → **Publish**:
 
 ```
 rules_version = '2';
@@ -56,45 +61,32 @@ service cloud.firestore {
 }
 ```
 
-Storage rules (Storage → Rules):
+### 3. Run / Deploy
 
-```
-rules_version = '2';
-service firebase.storage {
-  match /b/{bucket}/o {
-    match /chat-media/{allPaths=**} {
-      allow read, write: if request.auth != null;
-    }
-  }
-}
-```
-
-### 4. Run locally
-
+**Local**
 ```bash
 python -m http.server 8000
-# or
-npx serve .
 ```
-
 Open http://localhost:8000
 
-### 5. Deploy
-
 **GitHub Pages**
-1. Settings → Pages → Source: Deploy from branch `main` / root
-2. Live at `https://subhadip2217.github.io/equation-grapher`
+1. Repo Settings → Pages → Source: Deploy from branch `main` / root
+2. Live at https://subhadip2217.github.io/equation-grapher
 
-**Vercel** — import the repo (no build command needed).
-
-> Push notifications work reliably only on HTTPS.
+**Vercel** — just import the repo (no build needed).
 
 ## How to use with your partner
 
 1. Both open the site
-2. Create accounts with different emails
+2. Create accounts with **different emails**
 3. You automatically join the same private chat room
-4. Start chatting (text, photos, videos, voice notes)
+4. Start texting
+
+## Later: Enable photos / videos / voice notes
+
+1. Upgrade the Firebase project to **Blaze** plan (has a large free tier)
+2. Enable **Storage**
+3. Tell me — I will re-enable the media code in one minute
 
 ## Project Structure
 
@@ -106,12 +98,6 @@ Open http://localhost:8000
 ├── README.md
 └── LICENSE
 ```
-
-## Security Notes
-
-- Keep the repository private if possible, or restrict Firebase keys by domain.
-- Tighten the Firestore & Storage rules after testing.
-- This is meant for private use only.
 
 ## License
 

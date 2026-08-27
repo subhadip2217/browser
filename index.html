@@ -2,117 +2,73 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Equation Grapher – Draw Math Beautifully</title>
-  <meta name="description" content="Interactive equation graphing platform with animated drawing of hearts, roses, spirals and more." />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#000000" />
+  <title>Private Chat</title>
   <link rel="stylesheet" href="style.css" />
-  <script src="https://cdnjs.cloudflare.com/ajax/libs/mathjs/13.2.0/math.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
 </head>
 <body>
-  <div class="app">
-    <!-- Header -->
-    <header class="header">
-      <div class="logo">
-        <span class="logo-icon">∫</span>
-        <h1>Equation Grapher</h1>
+  <!-- Auth Screen -->
+  <div id="auth-screen" class="screen">
+    <div class="auth-card">
+      <div class="logo">💬</div>
+      <h1>Private Chat</h1>
+      <p class="subtitle">Just for the two of you</p>
+
+      <div class="tabs">
+        <button id="tab-login" class="tab active">Log in</button>
+        <button id="tab-signup" class="tab">Sign up</button>
       </div>
-      <div class="header-actions">
-        <button id="themeToggle" class="btn icon-btn" title="Toggle theme">🌙</button>
-        <a href="https://github.com" id="githubLink" class="btn icon-btn" target="_blank" title="View on GitHub">GitHub</a>
-      </div>
-    </header>
 
-    <main class="main">
-      <!-- Left Sidebar: Gallery -->
-      <aside class="sidebar">
-        <h2>Gallery</h2>
-        <p class="sidebar-hint">Click any curve to watch it draw</p>
-        <div id="gallery" class="gallery"></div>
-      </aside>
-
-      <!-- Center: Canvas + Controls -->
-      <section class="canvas-section">
-        <div class="canvas-wrapper">
-          <canvas id="graphCanvas"></canvas>
-          <div id="drawingInfo" class="drawing-info hidden">
-            <div class="info-title" id="infoTitle"></div>
-            <div class="info-eq" id="infoEq"></div>
-            <div class="info-desc" id="infoDesc"></div>
-            <div class="progress-bar">
-              <div id="progressFill" class="progress-fill"></div>
-            </div>
-          </div>
-        </div>
-
-        <div class="controls">
-          <div class="control-group">
-            <label>Mode</label>
-            <select id="modeSelect">
-              <option value="explicit">y = f(x)</option>
-              <option value="parametric">Parametric x(t), y(t)</option>
-              <option value="polar">Polar r(θ)</option>
-            </select>
-          </div>
-
-          <div class="control-group equation-inputs">
-            <div id="explicitInputs">
-              <input type="text" id="eqY" placeholder="e.g. sin(x) * x" value="sin(x)" />
-            </div>
-            <div id="parametricInputs" class="hidden">
-              <input type="text" id="eqX" placeholder="x(t)" value="16*sin(t)^3" />
-              <input type="text" id="eqYParam" placeholder="y(t)" value="13*cos(t)-5*cos(2*t)-2*cos(3*t)-cos(4*t)" />
-            </div>
-            <div id="polarInputs" class="hidden">
-              <input type="text" id="eqR" placeholder="r(θ)" value="1 + cos(theta)" />
-            </div>
-          </div>
-
-          <div class="control-row">
-            <div class="control-group">
-              <label>Color</label>
-              <input type="color" id="lineColor" value="#ff4d6d" />
-            </div>
-            <div class="control-group">
-              <label>Speed</label>
-              <input type="range" id="animSpeed" min="1" max="20" value="8" />
-            </div>
-            <div class="control-group">
-              <label>Thickness</label>
-              <input type="range" id="lineWidth" min="1" max="6" value="2.5" step="0.5" />
-            </div>
-          </div>
-
-          <div class="btn-row">
-            <button id="plotBtn" class="btn primary">Plot</button>
-            <button id="animateBtn" class="btn">Animate</button>
-            <button id="clearBtn" class="btn">Clear</button>
-            <button id="exportBtn" class="btn">Export PNG</button>
-          </div>
-        </div>
-      </section>
-
-      <!-- Right: Info / Tips -->
-      <aside class="info-panel">
-        <h2>About</h2>
-        <div id="aboutContent">
-          <p>Enter an equation or pick a curve from the gallery.</p>
-          <p>Supported modes:</p>
-          <ul>
-            <li><strong>y = f(x)</strong> – classic functions</li>
-            <li><strong>Parametric</strong> – x(t), y(t)</li>
-            <li><strong>Polar</strong> – r(θ)</li>
-          </ul>
-          <p class="tip">Tip: Use <code>t</code> or <code>theta</code> as the parameter.</p>
-        </div>
-        <div id="curveInfo" class="curve-info hidden"></div>
-      </aside>
-    </main>
-
-    <footer class="footer">
-      <span>Made for learning & beauty • Open source on GitHub</span>
-    </footer>
+      <form id="auth-form">
+        <input type="email" id="email" placeholder="Email" required autocomplete="email" />
+        <input type="password" id="password" placeholder="Password" required minlength="6" autocomplete="current-password" />
+        <input type="text" id="display-name" placeholder="Your name (for signup)" style="display:none" />
+        <button type="submit" id="auth-btn">Log in</button>
+      </form>
+      <p id="auth-error" class="error"></p>
+    </div>
   </div>
 
-  <script src="script.js"></script>
+  <!-- Chat Screen -->
+  <div id="chat-screen" class="screen hidden">
+    <header class="chat-header">
+      <div class="header-left">
+        <div class="avatar" id="partner-avatar">❤️</div>
+        <div>
+          <div class="partner-name" id="partner-name">Chat</div>
+          <div class="status" id="typing-status"></div>
+        </div>
+      </div>
+      <button id="logout-btn" class="icon-btn" title="Log out">⎋</button>
+    </header>
+
+    <div id="messages" class="messages"></div>
+
+    <div class="composer">
+      <button id="attach-btn" class="icon-btn" title="Photo / Video">＋</button>
+      <input type="file" id="file-input" accept="image/*,video/*" hidden />
+
+      <button id="voice-btn" class="icon-btn voice-btn" title="Hold to record voice note">🎤</button>
+
+      <div class="input-wrap">
+        <textarea id="message-input" placeholder="Message..." rows="1"></textarea>
+      </div>
+
+      <button id="send-btn" class="send-btn" title="Send">➤</button>
+    </div>
+  </div>
+
+  <!-- Recording overlay -->
+  <div id="recording-overlay" class="recording-overlay hidden">
+    <div class="recording-dot"></div>
+    <span>Recording... release to send</span>
+  </div>
+
+  <!-- Scripts -->
+  <script type="module" src="app.js"></script>
 </body>
 </html>

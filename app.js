@@ -19,24 +19,19 @@ import {
   onSnapshot,
   query,
   orderBy,
-  serverTimestamp,
-  getDoc
+  serverTimestamp
 } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
-import {
-  getStorage,
-  ref,
-  uploadBytes,
-  getDownloadURL
-} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-storage.js';
 
 // ========== INIT ==========
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
 const db = getFirestore(app);
-const storage = getStorage(app);
 
 // Fixed chat room for the two of you
 const CHAT_ID = 'private-couple-chat';
+
+// Media is disabled while on free Spark plan (Storage requires Blaze)
+const MEDIA_ENABLED = false;
 
 // ========== DOM ==========
 const authScreen = document.getElementById('auth-screen');
@@ -65,8 +60,6 @@ let currentUser = null;
 let messagesUnsub = null;
 let typingUnsub = null;
 let typingTimeout = null;
-let mediaRecorder = null;
-let audioChunks = [];
 
 // ========== AUTH TABS ==========
 tabLogin.addEventListener('click', () => {
@@ -176,12 +169,8 @@ function renderMessage(id, msg) {
   div.dataset.id = id;
 
   let content = '';
-  if (msg.type === 'image') {
-    content = `<img src="${msg.mediaUrl}" alt="photo" loading="lazy" />`;
-  } else if (msg.type === 'video') {
-    content = `<video src="${msg.mediaUrl}" controls playsinline></video>`;
-  } else if (msg.type === 'audio') {
-    content = `<audio src="${msg.mediaUrl}" controls></audio>`;
+  if (msg.type === 'image' || msg.type === 'video' || msg.type === 'audio') {
+    content = `<em style="opacity:0.7">[Media message – enable Storage later to view]</em>`;
   } else {
     content = escapeHtml(msg.text || '');
   }
@@ -281,109 +270,15 @@ async function setTyping(isTyping) {
   }, { merge: true });
 }
 
-// ========== MEDIA (photo / video) ==========
-attachBtn.addEventListener('click', () => fileInput.click());
-fileInput.addEventListener('change', async () => {
-  const file = fileInput.files[0];
-  if (!file || !currentUser) return;
-
-  const isVideo = file.type.startsWith('video/');
-  const type = isVideo ? 'video' : 'image';
-
-  try {
-    const path = `chat-media/${CHAT_ID}/${Date.now()}_${file.name}`;
-    const storageRef = ref(storage, path);
-    await uploadBytes(storageRef, file);
-    const url = await getDownloadURL(storageRef);
-
-    await addDoc(collection(db, 'chats', CHAT_ID, 'messages'), {
-      type,
-      mediaUrl: url,
-      senderId: currentUser.uid,
-      senderName: currentUser.displayName || currentUser.email,
-      createdAt: serverTimestamp(),
-      readBy: [currentUser.uid]
-    });
-  } catch (err) {
-    console.error(err);
-    alert('Upload failed: ' + err.message);
-  } finally {
-    fileInput.value = '';
-  }
-});
-
-// ========== VOICE NOTES ==========
-voiceBtn.addEventListener('mousedown', startRecording);
-voiceBtn.addEventListener('touchstart', (e) => {
-  e.preventDefault();
-  startRecording();
-});
-
-voiceBtn.addEventListener('mouseup', stopRecording);
-voiceBtn.addEventListener('mouseleave', stopRecording);
-voiceBtn.addEventListener('touchend', stopRecording);
-
-async function startRecording() {
-  if (mediaRecorder && mediaRecorder.state === 'recording') return;
-
-  try {
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-    mediaRecorder = new MediaRecorder(stream);
-    audioChunks = [];
-
-    mediaRecorder.ondataavailable = (e) => {
-      if (e.data.size > 0) audioChunks.push(e.data);
-    };
-
-    mediaRecorder.onstop = async () => {
-      stream.getTracks().forEach(t => t.stop());
-      const blob = new Blob(audioChunks, { type: 'audio/webm' });
-      if (blob.size < 1000) return; // too short
-
-      try {
-        const path = `chat-media/${CHAT_ID}/voice_${Date.now()}.webm`;
-        const storageRef = ref(storage, path);
-        await uploadBytes(storageRef, blob);
-        const url = await getDownloadURL(storageRef);
-
-        await addDoc(collection(db, 'chats', CHAT_ID, 'messages'), {
-          type: 'audio',
-          mediaUrl: url,
-          senderId: currentUser.uid,
-          senderName: currentUser.displayName || currentUser.email,
-          createdAt: serverTimestamp(),
-          readBy: [currentUser.uid]
-        });
-      } catch (err) {
-        console.error(err);
-        alert('Voice note failed');
-      }
-    };
-
-    mediaRecorder.start();
-    voiceBtn.classList.add('recording');
-    recordingOverlay.classList.remove('hidden');
-  } catch (err) {
-    alert('Microphone permission denied');
-  }
+// ========== MEDIA DISABLED (Spark plan) ==========
+function showMediaDisabled() {
+  alert('Photos, videos and voice notes are currently disabled.\n\nFirebase Storage requires the Blaze (pay-as-you-go) plan.\nYou can upgrade later when you want media support.\n\nText chat works perfectly on the free plan.');
 }
 
-function stopRecording() {
-  if (mediaRecorder && mediaRecorder.state === 'recording') {
-    mediaRecorder.stop();
-  }
-  voiceBtn.classList.remove('recording');
-  recordingOverlay.classList.add('hidden');
-}
+attachBtn.addEventListener('click', showMediaDisabled);
+voiceBtn.addEventListener('click', showMediaDisabled);
+voiceBtn.addEventListener('mousedown', (e) => e.preventDefault());
+voiceBtn.addEventListener('touchstart', (e) => e.preventDefault());
 
-// ========== BASIC PUSH (FCM scaffolding) ==========
-// Full push notifications need a service worker + VAPID key from Firebase Console.
-// This is a placeholder so you can extend it later.
-async function requestNotificationPermission() {
-  if (!('Notification' in window)) return;
-  if (Notification.permission === 'granted') return;
-  await Notification.requestPermission();
-}
-
-// Call once after login if you want
-// requestNotificationPermission();
+// Hide file input completely
+fileInput.style.display = 'none';

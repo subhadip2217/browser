@@ -30,9 +30,6 @@ const db = getFirestore(app);
 // Fixed chat room for the two of you
 const CHAT_ID = 'private-couple-chat';
 
-// Media is disabled while on free Spark plan (Storage requires Blaze)
-const MEDIA_ENABLED = false;
-
 // ========== DOM ==========
 const authScreen = document.getElementById('auth-screen');
 const chatScreen = document.getElementById('chat-screen');
@@ -67,6 +64,7 @@ tabLogin.addEventListener('click', () => {
   tabLogin.classList.add('active');
   tabSignup.classList.remove('active');
   displayNameInput.style.display = 'none';
+  displayNameInput.required = false;
   authBtn.textContent = 'Log in';
   authError.textContent = '';
 });
@@ -76,6 +74,7 @@ tabSignup.addEventListener('click', () => {
   tabSignup.classList.add('active');
   tabLogin.classList.remove('active');
   displayNameInput.style.display = 'block';
+  displayNameInput.required = false;
   authBtn.textContent = 'Sign up';
   authError.textContent = '';
 });
@@ -84,6 +83,7 @@ authForm.addEventListener('submit', async (e) => {
   e.preventDefault();
   authError.textContent = '';
   authBtn.disabled = true;
+  authBtn.textContent = isSignup ? 'Creating...' : 'Logging in...';
 
   const email = emailInput.value.trim();
   const password = passwordInput.value;
@@ -91,20 +91,55 @@ authForm.addEventListener('submit', async (e) => {
   try {
     if (isSignup) {
       const name = displayNameInput.value.trim() || email.split('@')[0];
+
+      // 1. Create the account (this is the important part)
       const cred = await createUserWithEmailAndPassword(auth, email, password);
-      await updateProfile(cred.user, { displayName: name });
-      await setDoc(doc(db, 'users', cred.user.uid), {
-        email,
-        displayName: name,
-        createdAt: serverTimestamp()
-      });
+
+      // 2. Set display name (optional, ignore if fails)
+      try {
+        await updateProfile(cred.user, { displayName: name });
+      } catch (e) {
+        console.warn('Could not update profile name', e);
+      }
+
+      // 3. Save user doc (optional, ignore if fails)
+      try {
+        await setDoc(doc(db, 'users', cred.user.uid), {
+          email,
+          displayName: name,
+          createdAt: serverTimestamp()
+        });
+      } catch (e) {
+        console.warn('Could not save user document (check Firestore rules)', e);
+      }
+
+      // Success — onAuthStateChanged will switch to chat
     } else {
       await signInWithEmailAndPassword(auth, email, password);
     }
   } catch (err) {
-    authError.textContent = err.message.replace('Firebase: ', '');
+    console.error(err);
+    let msg = err.message || 'Something went wrong';
+
+    // Friendlier messages
+    if (msg.includes('auth/email-already-in-use')) {
+      msg = 'This email is already registered. Try logging in.';
+    } else if (msg.includes('auth/weak-password')) {
+      msg = 'Password should be at least 6 characters.';
+    } else if (msg.includes('auth/invalid-email')) {
+      msg = 'Please enter a valid email address.';
+    } else if (msg.includes('auth/operation-not-allowed')) {
+      msg = 'Email/Password sign-in is not enabled in Firebase. Go to Authentication → Sign-in method → Email/Password → Enable.';
+    } else if (msg.includes('auth/invalid-credential') || msg.includes('auth/wrong-password') || msg.includes('auth/user-not-found')) {
+      msg = 'Wrong email or password.';
+    } else {
+      msg = msg.replace('Firebase: ', '').replace(/\(auth\/.*\)/, '').trim();
+    }
+
+    authError.textContent = msg;
   } finally {
     authBtn.disabled = false;
+    authBtn.textContent = isSignup ? 'Sign up' : 'Log in';
   }
 });
 
@@ -116,7 +151,7 @@ onAuthStateChanged(auth, (user) => {
     currentUser = user;
     authScreen.classList.add('hidden');
     chatScreen.classList.remove('hidden');
-    partnerNameEl.textContent = user.displayName || 'Chat';
+    partnerNameEl.textContent = user.displayName || user.email?.split('@')[0] || 'Chat';
     startChat();
   } else {
     currentUser = null;
@@ -133,7 +168,7 @@ function startChat() {
   setDoc(doc(db, 'chats', CHAT_ID), {
     createdAt: serverTimestamp(),
     members: [currentUser.uid]
-  }, { merge: true });
+  }, { merge: true }).catch(e => console.warn('Could not create chat doc', e));
 
   // Listen to messages
   const q = query(
@@ -149,6 +184,9 @@ function startChat() {
     });
     scrollToBottom();
     markAllAsRead(snap);
+  }, (err) => {
+    console.error('Messages listener error:', err);
+    authError.textContent = 'Cannot load messages. Check Firestore rules.';
   });
 
   // Typing indicator
@@ -170,7 +208,7 @@ function renderMessage(id, msg) {
 
   let content = '';
   if (msg.type === 'image' || msg.type === 'video' || msg.type === 'audio') {
-    content = `<em style="opacity:0.7">[Media message – enable Storage later to view]</em>`;
+    content = `<em style="opacity:0.7">[Media – enable Storage later]</em>`;
   } else {
     content = escapeHtml(msg.text || '');
   }
@@ -238,14 +276,19 @@ async function sendText() {
   autoResize();
   setTyping(false);
 
-  await addDoc(collection(db, 'chats', CHAT_ID, 'messages'), {
-    type: 'text',
-    text,
-    senderId: currentUser.uid,
-    senderName: currentUser.displayName || currentUser.email,
-    createdAt: serverTimestamp(),
-    readBy: [currentUser.uid]
-  });
+  try {
+    await addDoc(collection(db, 'chats', CHAT_ID, 'messages'), {
+      type: 'text',
+      text,
+      senderId: currentUser.uid,
+      senderName: currentUser.displayName || currentUser.email,
+      createdAt: serverTimestamp(),
+      readBy: [currentUser.uid]
+    });
+  } catch (err) {
+    console.error(err);
+    alert('Failed to send message. Check Firestore rules.');
+  }
 }
 
 // ========== TYPING ==========
@@ -263,16 +306,18 @@ function autoResize() {
 
 async function setTyping(isTyping) {
   if (!currentUser) return;
-  await setDoc(doc(db, 'typing', CHAT_ID), {
-    uid: currentUser.uid,
-    isTyping,
-    updatedAt: serverTimestamp()
-  }, { merge: true });
+  try {
+    await setDoc(doc(db, 'typing', CHAT_ID), {
+      uid: currentUser.uid,
+      isTyping,
+      updatedAt: serverTimestamp()
+    }, { merge: true });
+  } catch (e) {}
 }
 
 // ========== MEDIA DISABLED (Spark plan) ==========
 function showMediaDisabled() {
-  alert('Photos, videos and voice notes are currently disabled.\n\nFirebase Storage requires the Blaze (pay-as-you-go) plan.\nYou can upgrade later when you want media support.\n\nText chat works perfectly on the free plan.');
+  alert('Photos, videos and voice notes are currently disabled.\n\nFirebase Storage requires the Blaze plan.\nText chat works on the free plan.');
 }
 
 attachBtn.addEventListener('click', showMediaDisabled);
@@ -280,5 +325,4 @@ voiceBtn.addEventListener('click', showMediaDisabled);
 voiceBtn.addEventListener('mousedown', (e) => e.preventDefault());
 voiceBtn.addEventListener('touchstart', (e) => e.preventDefault());
 
-// Hide file input completely
 fileInput.style.display = 'none';

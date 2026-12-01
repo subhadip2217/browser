@@ -10,30 +10,46 @@ android {
 
     defaultConfig {
         applicationId = "com.subhadip.shieldlite"
-        minSdk = 23
+        minSdk = 26
         targetSdk = 35
         versionCode = ciBuildNumber
-        versionName = "1.0.$ciBuildNumber"
+        versionName = "1.1.$ciBuildNumber"
+        ndk {
+            abiFilters += listOf("arm64-v8a")
+        }
     }
 
     buildTypes {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
-            proguardFiles(
-                getDefaultProguardFile("proguard-android-optimize.txt"),
-                "proguard-rules.pro"
-            )
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+        }
+        debug {
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
 
     compileOptions {
-        sourceCompatibility = JavaVersion.VERSION_17
-        targetCompatibility = JavaVersion.VERSION_17
+        sourceCompatibility = JavaVersion.VERSION_21
+        targetCompatibility = JavaVersion.VERSION_21
     }
+
     packaging {
         resources {
-            excludes += setOf("META-INF/AL2.0", "META-INF/LGPL2.1")
+            excludes += setOf(
+                "META-INF/AL2.0",
+                "META-INF/LGPL2.1",
+                "META-INF/*.version",
+                "META-INF/*.kotlin_module"
+            )
         }
     }
+}
+
+dependencies {
+    implementation("io.github.mlm-games:adblock:0.1.3")
+    implementation("androidx.webkit:webkit:1.14.0")
 }

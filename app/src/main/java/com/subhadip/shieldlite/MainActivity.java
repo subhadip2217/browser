@@ -35,6 +35,16 @@ import android.widget.ProgressBar;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import androidx.webkit.ScriptHandler;
+import androidx.webkit.ServiceWorkerClientCompat;
+import androidx.webkit.ServiceWorkerControllerCompat;
+import androidx.webkit.WebViewCompat;
+import androidx.webkit.WebViewFeature;
+
+import org.mlm.adblock.BlockDecision;
+import org.mlm.adblock.CosmeticResources;
+import org.mlm.adblock.RequestTypeMapper;
+
 import java.io.BufferedReader;
 import java.io.BufferedWriter;
 import java.io.ByteArrayInputStream;
@@ -47,9 +57,12 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
+import java.util.Collections;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -103,6 +116,10 @@ public class MainActivity extends android.app.Activity {
     private boolean blockingEnabled = true;
     private volatile boolean updatingList = false;
     private volatile String currentPageHost = "";
+    private volatile String currentPageUrl = "";
+    private AdblockManager adblockManager;
+    private ScriptHandler documentStartScriptHandler;
+    private int navigationGeneration = 0;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -115,9 +132,19 @@ public class MainActivity extends android.app.Activity {
         if (savedAllowed != null) allowedSites.addAll(savedAllowed);
 
         loadCachedBlocklist();
+        adblockManager = new AdblockManager(this);
         buildBrowserUi();
+        adblockManager.initialize((ready, message) -> {
+            updateShieldStatus();
+            if (ready && webView != null) {
+                String activeUrl = webView.getUrl();
+                loadUrl(activeUrl == null ? HOME_URL : activeUrl);
+            }
+            if (!ready) {
+                Toast.makeText(MainActivity.this, message, Toast.LENGTH_LONG).show();
+            }
+        });
         loadUrl(HOME_URL);
-        maybeUpdateBlocklist();
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -227,25 +254,29 @@ public class MainActivity extends android.app.Activity {
         webView.setWebViewClient(new WebViewClient() {
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
-                Uri uri = request.getUrl();
-                String host = uri == null ? null : uri.getHost();
-                if (blockingEnabled && host != null && !isCurrentSiteAllowed()
-                        && !isSameSite(host, currentPageHost) && isBlockedHost(host)) {
-                    blockedCount.incrementAndGet();
-                    runOnUiThread(() -> updateShieldStatus());
-                    return new WebResourceResponse(
-                            "text/plain", "UTF-8", new ByteArrayInputStream(new byte[0]));
-                }
-                return super.shouldInterceptRequest(view, request);
+                return interceptAdRequest(request);
             }
 
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
-                return handleNavigationScheme(request.getUrl().toString());
+                Uri uri = request.getUrl();
+                String scheme = uri.getScheme();
+                if (request.isForMainFrame() && ("http".equalsIgnoreCase(scheme)
+                        || "https".equalsIgnoreCase(scheme))) {
+                    loadUrl(uri.toString());
+                    return true;
+                }
+                return handleNavigationScheme(uri.toString());
             }
 
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, String url) {
+                Uri uri = Uri.parse(url);
+                String scheme = uri.getScheme();
+                if ("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme)) {
+                    loadUrl(url);
+                    return true;
+                }
                 return handleNavigationScheme(url);
             }
 
@@ -254,6 +285,7 @@ public class MainActivity extends android.app.Activity {
                 super.onPageStarted(view, url, favicon);
                 addressBar.setText(url);
                 Uri parsed = Uri.parse(url);
+                currentPageUrl = url;
                 currentPageHost = parsed.getHost() == null ? "" : parsed.getHost().toLowerCase(Locale.ROOT);
                 progressBar.setVisibility(View.VISIBLE);
                 progressBar.setProgress(8);
@@ -266,6 +298,17 @@ public class MainActivity extends android.app.Activity {
                 progressBar.setProgress(100);
                 progressBar.setVisibility(View.GONE);
                 updateShieldStatus();
+                if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
+                        && blockingEnabled && adblockManager != null && adblockManager.isReady()) {
+                    final String finishedUrl = url;
+                    adblockManager.getCosmeticResources(finishedUrl, resources -> {
+                        if (resources != null && webView != null
+                                && finishedUrl.equals(currentPageUrl)) {
+                            String script = AdblockManager.buildDocumentStartScript(resources);
+                            if (!script.isEmpty()) webView.evaluateJavascript(script, null);
+                        }
+                    });
+                }
             }
 
             @Override
@@ -308,6 +351,16 @@ public class MainActivity extends android.app.Activity {
                 Toast.makeText(this, "Unable to start download", Toast.LENGTH_SHORT).show();
             }
         });
+
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.SERVICE_WORKER_SHOULD_INTERCEPT_REQUEST)) {
+            ServiceWorkerControllerCompat.getInstance().setServiceWorkerClient(
+                    new ServiceWorkerClientCompat() {
+                        @Override
+                        public WebResourceResponse shouldInterceptRequest(WebResourceRequest request) {
+                            return interceptAdRequest(request);
+                        }
+                    });
+        }
 
         root.addView(webView, new LinearLayout.LayoutParams(-1, 0, 1));
         View divider = new View(this);
@@ -387,7 +440,132 @@ public class MainActivity extends android.app.Activity {
     }
 
     private void loadUrl(String url) {
-        if (webView != null) webView.loadUrl(url);
+        if (webView == null) return;
+        final int generation = ++navigationGeneration;
+        currentPageUrl = url;
+        Uri uri = Uri.parse(url);
+        currentPageHost = uri.getHost() == null ? "" : uri.getHost().toLowerCase(Locale.ROOT);
+
+        if (documentStartScriptHandler != null) {
+            try { documentStartScriptHandler.remove(); } catch (Throwable ignored) { }
+            documentStartScriptHandler = null;
+        }
+
+        if (!blockingEnabled || isCurrentSiteAllowed() || adblockManager == null
+                || !adblockManager.isReady()
+                || !WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)
+                || !"http".equalsIgnoreCase(uri.getScheme())
+                    && !"https".equalsIgnoreCase(uri.getScheme())) {
+            webView.loadUrl(url);
+            return;
+        }
+
+        adblockManager.getCosmeticResources(url, resources -> {
+            if (webView == null || generation != navigationGeneration) return;
+            String script = AdblockManager.buildDocumentStartScript(resources);
+            if (!script.isEmpty()) {
+                try {
+                    String origin = uri.getScheme() + "://" + uri.getAuthority();
+                    documentStartScriptHandler = WebViewCompat.addDocumentStartJavaScript(
+                            webView, script, Collections.singleton(origin));
+                } catch (Throwable ignored) {
+                    documentStartScriptHandler = null;
+                }
+            }
+            webView.loadUrl(url);
+        });
+    }
+
+    private WebResourceResponse interceptAdRequest(WebResourceRequest request) {
+        if (!blockingEnabled || request == null || request.isForMainFrame()
+                || isCurrentSiteAllowed()) return null;
+
+        Uri uri = request.getUrl();
+        String scheme = uri.getScheme();
+        if (!"http".equalsIgnoreCase(scheme) && !"https".equalsIgnoreCase(scheme)) return null;
+
+        String host = uri.getHost();
+        String url = uri.toString();
+        if (host == null || url.isEmpty()) return null;
+
+        if (adblockManager == null || !adblockManager.isReady()) {
+            return isBlockedHost(host) ? blockedResponse() : null;
+        }
+
+        String accept = request.getRequestHeaders() == null
+                ? null : request.getRequestHeaders().get("Accept");
+        String requestType;
+        try {
+            requestType = RequestTypeMapper.INSTANCE.from(uri, accept);
+        } catch (Throwable ignored) {
+            requestType = "other";
+        }
+
+        BlockDecision decision = adblockManager.checkNetworkRequest(
+                url, currentPageUrl, requestType);
+        if (decision == null) {
+            return isBlockedHost(host) ? blockedResponse() : null;
+        }
+
+        if (decision.getRedirect() != null && !decision.getRedirect().isEmpty()) {
+            String redirect = decision.getRedirect();
+            if (redirect.startsWith("data:")) return dataUriResponse(redirect);
+            return redirectResponse(redirect);
+        }
+
+        if (decision.getRewrittenUrl() != null
+                && !decision.getRewrittenUrl().isEmpty()
+                && !decision.getRewrittenUrl().equals(url)) {
+            return redirectResponse(decision.getRewrittenUrl());
+        }
+
+        boolean shouldBlock = decision.getImportant()
+                || (decision.getMatched() && !decision.getException());
+        if (shouldBlock) {
+            blockedCount.incrementAndGet();
+            adblockManager.onBlocked();
+            runOnUiThread(this::updateShieldStatus);
+            return blockedResponse();
+        }
+        return null;
+    }
+
+    private WebResourceResponse blockedResponse() {
+        return new WebResourceResponse(
+                "text/plain", "UTF-8", new ByteArrayInputStream(new byte[0]));
+    }
+
+    private WebResourceResponse redirectResponse(String location) {
+        Map<String, String> headers = new HashMap<>();
+        headers.put("Location", location);
+        headers.put("Cache-Control", "no-store");
+        return new WebResourceResponse(
+                "text/plain", "UTF-8", 302, "Found", headers,
+                new ByteArrayInputStream(new byte[0]));
+    }
+
+    private WebResourceResponse dataUriResponse(String dataUrl) {
+        try {
+            int comma = dataUrl.indexOf(',');
+            if (comma < 0) return blockedResponse();
+            String metadata = dataUrl.substring(5, comma);
+            String mime = "text/plain";
+            String encoding = "UTF-8";
+            boolean base64 = metadata.endsWith(";base64");
+            String[] metaParts = metadata.split(";");
+            if (metaParts.length > 0 && metaParts[0].contains("/")) mime = metaParts[0];
+            for (String part : metaParts) {
+                if (part.startsWith("charset=")) encoding = part.substring(8);
+            }
+            String payload = dataUrl.substring(comma + 1);
+            byte[] bytes = base64
+                    ? android.util.Base64.decode(payload, android.util.Base64.DEFAULT)
+                    : Uri.decode(payload).getBytes(StandardCharsets.UTF_8);
+            return new WebResourceResponse(mime, encoding,
+                    new ByteArrayInputStream(bytes));
+        } catch (Throwable ignored) {
+            return blockedResponse();
+        }
     }
 
     private boolean handleNavigationScheme(String url) {
@@ -437,12 +615,16 @@ public class MainActivity extends android.app.Activity {
     private void showShieldDialog() {
         String site = currentPageHost.isEmpty() ? "No website open" : currentPageHost;
         boolean siteAllowed = !currentPageHost.isEmpty() && isCurrentSiteAllowed();
+        String engineState = adblockManager != null && adblockManager.isReady()
+                ? "Brave adblock-rust ready" : "Loading advanced filters";
         String message = "Protection: " + (blockingEnabled ? "ON" : "OFF")
+                + "\nEngine: " + engineState
+                + "\nFilter lists: " + (adblockManager == null ? 0 : adblockManager.getFilterSourceCount())
                 + "\nBlocked requests this session: " + blockedCount.get()
-                + "\nCached filter domains: " + downloadedHosts.size()
+                + "\nBlocked requests total: " + (adblockManager == null ? 0 : adblockManager.getBlockedCount())
                 + "\nCurrent website: " + site
-                + "\n\nShieldLite blocks requests to known ad and tracker hosts. "
-                + "It cannot remove every ad, especially ads served from a page's own domain.";
+                + "\n\nNetwork rules, cosmetic filters and supported scriptlets are enabled. "
+                + "YouTube ads can still return when YouTube changes its delivery or anti-adblock code.";
         new AlertDialog.Builder(this)
                 .setTitle("Shield protection")
                 .setMessage(message)
@@ -535,78 +717,19 @@ public class MainActivity extends android.app.Activity {
 
     private void updateShieldStatus() {
         if (shieldStatus == null) return;
+        boolean engineReady = adblockManager != null && adblockManager.isReady();
         shieldStatus.setText((blockingEnabled ? "SHIELD ON" : "SHIELD OFF")
-                + "  •  " + blockedCount.get() + " blocked");
+                + "  •  " + (engineReady ? blockedCount.get() + " blocked" : "LOADING FILTERS"));
         shieldStatus.setTextColor(blockingEnabled ? ACCENT : MUTED);
     }
 
-    private void maybeUpdateBlocklist() {
-        long lastUpdate = preferences.getLong("last_blocklist_update", 0L);
-        if (System.currentTimeMillis() - lastUpdate > 24L * 60L * 60L * 1000L) {
-            updateBlocklist(false);
-        }
-    }
-
     private void updateBlocklist(boolean showMessage) {
-        if (updatingList) {
-            if (showMessage) Toast.makeText(this, "Filter update already running", Toast.LENGTH_SHORT).show();
-            return;
-        }
-        updatingList = true;
-        if (showMessage) Toast.makeText(this, "Updating protection list…", Toast.LENGTH_SHORT).show();
-        listExecutor.execute(() -> {
-            HttpURLConnection connection = null;
-            File temp = new File(getFilesDir(), "hosts.txt.tmp");
-            File saved = new File(getFilesDir(), "hosts.txt");
-            HashSet<String> fresh = new HashSet<>();
-            boolean success = false;
-            try {
-                connection = (HttpURLConnection) new URL(BLOCKLIST_URL).openConnection();
-                connection.setConnectTimeout(12000);
-                connection.setReadTimeout(20000);
-                connection.setRequestProperty("User-Agent", "ShieldLite/1.0");
-                connection.connect();
-                if (connection.getResponseCode() != HttpURLConnection.HTTP_OK) {
-                    throw new IllegalStateException("Blocklist server returned an error");
-                }
-                try (BufferedReader reader = new BufferedReader(new InputStreamReader(
-                        connection.getInputStream(), StandardCharsets.UTF_8));
-                     BufferedWriter writer = new BufferedWriter(new OutputStreamWriter(
-                             new FileOutputStream(temp), StandardCharsets.UTF_8))) {
-                    String line;
-                    long totalChars = 0;
-                    while ((line = reader.readLine()) != null) {
-                        totalChars += line.length();
-                        if (totalChars > 20L * 1024L * 1024L) {
-                            throw new IllegalStateException("Blocklist exceeds size limit");
-                        }
-                        writer.write(line);
-                        writer.newLine();
-                        String domain = parseHostsEntry(line);
-                        if (domain != null) fresh.add(domain);
-                    }
-                }
-                if (fresh.isEmpty()) throw new IllegalStateException("Downloaded blocklist is empty");
-                if (saved.exists() && !saved.delete()) throw new IllegalStateException("Cannot replace cached list");
-                if (!temp.renameTo(saved)) throw new IllegalStateException("Cannot save cached list");
-                downloadedHosts.clear();
-                downloadedHosts.addAll(fresh);
-                preferences.edit().putLong("last_blocklist_update", System.currentTimeMillis()).apply();
-                success = true;
-            } catch (Exception ignored) {
-                if (temp.exists()) temp.delete();
-            } finally {
-                if (connection != null) connection.disconnect();
-                updatingList = false;
-                final boolean updated = success;
-                runOnUiThread(() -> {
-                    updateShieldStatus();
-                    if (showMessage) Toast.makeText(MainActivity.this,
-                            updated ? "Protection list updated (" + downloadedHosts.size() + " domains)"
-                                    : "Could not update list; using cached protection",
-                            Toast.LENGTH_LONG).show();
-                });
-            }
+        if (adblockManager == null) return;
+        if (showMessage) Toast.makeText(this, "Updating uBlock-style filter lists…", Toast.LENGTH_SHORT).show();
+        adblockManager.refresh((success, message) -> {
+            Toast.makeText(this, message, Toast.LENGTH_LONG).show();
+            updateShieldStatus();
+            if (success && webView != null) loadUrl(webView.getUrl() == null ? HOME_URL : webView.getUrl());
         });
     }
 
@@ -655,7 +778,12 @@ public class MainActivity extends android.app.Activity {
             webView.destroy();
             webView = null;
         }
+        if (documentStartScriptHandler != null) {
+            try { documentStartScriptHandler.remove(); } catch (Throwable ignored) { }
+            documentStartScriptHandler = null;
+        }
         listExecutor.shutdownNow();
+        if (adblockManager != null) adblockManager.close();
         super.onDestroy();
     }
 }

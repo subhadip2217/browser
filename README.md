@@ -1,52 +1,53 @@
 # ShieldLite
 
-**ShieldLite** is a small Android browser built on the Android System WebView already available on the phone. It aims to keep the app package light while blocking many common advertising and tracking requests.
+A lightweight Android browser based on the device's Android System WebView and Brave's native `adblock-rust` engine.
 
-## Features
+## Advanced ad blocking
 
-- Lightweight native Android interface with an address/search bar.
-- Host-based ad and tracker request blocking.
-- A built-in starter blocklist that works immediately.
-- Optional downloadable and locally cached hosts blocklist.
-- Per-site exceptions, protection on/off control, and a blocked-request counter.
-- Third-party cookies disabled, Android Safe Browsing enabled where supported, and mixed-content loading disabled.
-- Downloads through Android Download Manager.
-- Clear cookies, cache, form data, and browsing history from the menu.
+ShieldLite replaces the original hosts-only blocker with Brave's native `adblock-rust` engine. It downloads and combines these maintained filter sources:
 
-## Get the APK
+- uBlock Origin core, general, mobile, quick-fix, unbreak, privacy and uBOL-compatible filter lists
+- EasyList
+- EasyPrivacy
 
-The GitHub Actions workflow builds an installable debug APK on every push to `main` and can also be run manually.
+The engine evaluates WebView subresource requests using the page URL and request type. It supports network rules, exceptions, redirects/rewrites, cosmetic CSS and supported uBlock-style scriptlets. Where supported by the installed WebView provider, AndroidX WebKit injects cosmetic/scriptlet code at document start and intercepts Service Worker requests.
 
-1. Open this repository's **Actions** tab.
-2. Select **Build ShieldLite Android APK** and open the latest successful run.
-3. Download the `ShieldLite-APK` artifact. A copy is also attached to the workflow's GitHub Release.
+Filter lists are downloaded at runtime and refreshed about once per day. A compiled engine is cached locally, reducing repeated parsing on later launches. The initial filter download/build needs an internet connection and may take longer than normal browser startup.
 
-## Build locally
+### YouTube
 
-Open the repository in Android Studio with JDK 17 and Android SDK 35, then run the Gradle task `assembleDebug`.
+The current uBlock Origin feed contains specific YouTube rules for ad-related media/XHR requests and player responses. ShieldLite loads those rules into adblock-rust and applies supported scriptlets and cosmetic filters in the WebView.
 
-Output: `app/build/outputs/apk/debug/app-debug.apk`.
+This is a serious attempt at in-browser YouTube ad blocking, not a guarantee. YouTube can change its ad delivery, playback requests, player code or anti-adblock checks; some rules also depend on WebView features and filter-engine compatibility. Update filter lists if ads return.
 
-## APK size
+WebView is not a full desktop browser extension host, so not every uBlock Origin feature or browser API can be reproduced exactly.
 
-ShieldLite does not bundle Chromium or another browser engine. It uses Android System WebView supplied by the phone, and has no third-party runtime libraries. Around 5 MB is a design target, not a guaranteed size; the actual APK size is determined by the generated build.
+## Browser features
 
-## Ad-blocking limits
+- Native address/search bar and Android WebView
+- Back, forward, home, reload and external-link handling
+- Per-site protection exceptions and protection on/off
+- Session and lifetime blocked-request counters
+- Filter-list update action
+- Downloads through Android Download Manager
+- Clear browsing data
+- Third-party cookies disabled and Android Safe Browsing enabled where supported
 
-ShieldLite uses WebView request interception and host-based rules. It starts with a small built-in list and can download the [StevenBlack hosts list](https://github.com/StevenBlack/hosts) to broaden coverage. The downloaded list is cached on the device and refreshed approximately once per day when the browser is opened.
+## APK build
 
-This is **not** Brave's native Shields engine. It does not implement full Adblock Plus/uBlock filter syntax, cosmetic filtering, scriptlets, or browser-engine-level anti-fingerprinting. It blocks many third-party ad and tracker hosts, but cannot reliably remove ads served from the same domain as the page (including some video-platform ads). Some sites may need a per-site exception or protection turned off.
+GitHub Actions builds an ARM64 debug APK on pushes to `main`.
 
-The hosts list is downloaded at runtime and is not bundled into the APK.
+1. Open the repository's **Actions** tab.
+2. Open the latest successful **Build ShieldLite Android APK** run.
+3. Download the `ShieldLite-Advanced-APK` artifact or use the GitHub Release attached to that run.
 
-## Privacy
+Build requirements: JDK 21, Android SDK 35 and Gradle 8.9. The app targets Android 8.0 (API 26) or later because the native adblock wrapper requires API 26. The APK packages ARM64 native code only.
 
-- No analytics or advertising SDK is included.
-- The app requests internet and network-state access only.
-- Website content is rendered by Android System WebView.
-- The filter list is fetched from the upstream URL visible in the source.
+## Dependencies and attribution
 
-## Attribution
+- [Brave adblock-rust](https://github.com/brave/adblock-rust), via [mlm-games/adblock-rs-kt-wrapper](https://github.com/mlm-games/adblock-rs-kt-wrapper).
+- [uBlock Origin uAssets](https://github.com/uBlockOrigin/uAssets) filter lists.
+- [EasyList](https://easylist.to/) and [EasyPrivacy](https://easylist.to/).
+- [AndroidX WebKit](https://developer.android.com/jetpack/androidx/releases/webkit).
 
-- [StevenBlack/hosts](https://github.com/StevenBlack/hosts) — optional external hosts blocklist, downloaded at runtime.
-- ShieldLite is independent and is not affiliated with Brave Software.
+ShieldLite is independent and is not affiliated with Brave Software or the uBlock Origin project.

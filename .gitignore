@@ -1,17 +1,7 @@
-# OS
-.DS_Store
-Thumbs.db
-
-# Editor
-.vscode/
+.gradle/
+**/build/
+local.properties
 .idea/
-*.swp
-*.swo
-
-# Logs
-*.log
-npm-debug.log*
-
-# Optional local overrides
-.env
-local.config.js
+*.iml
+.DS_Store
+*.apk

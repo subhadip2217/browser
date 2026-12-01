@@ -1,108 +1,52 @@
-# Private Chat 💬
+# ShieldLite
 
-A private, Instagram-style dark-themed chat app for two people.
+**ShieldLite** is a small Android browser built on the Android System WebView already available on the phone. It aims to keep the app package light while blocking many common advertising and tracking requests.
 
-Built with pure HTML, CSS & JavaScript + Firebase (Auth + Firestore).
+## Features
 
-> **Current mode: Text-only** (free Spark plan)  
-> Photos, videos and voice notes are disabled because Firebase Storage requires the Blaze plan.  
-> You can enable media later by upgrading to Blaze — the code is ready for it.
+- Lightweight native Android interface with an address/search bar.
+- Host-based ad and tracker request blocking.
+- A built-in starter blocklist that works immediately.
+- Optional downloadable and locally cached hosts blocklist.
+- Per-site exceptions, protection on/off control, and a blocked-request counter.
+- Third-party cookies disabled, Android Safe Browsing enabled where supported, and mixed-content loading disabled.
+- Downloads through Android Download Manager.
+- Clear cookies, cache, form data, and browsing history from the menu.
 
-## Features (available now)
+## Get the APK
 
-- **Dark Instagram-like UI**
-- **Real-time text messaging**
-- **Typing indicators**
-- **Read receipts** (blue double ticks)
-- Email/password authentication
-- Fully responsive
+The GitHub Actions workflow builds an installable debug APK on every push to `main` and can also be run manually.
 
-## Quick Start
+1. Open this repository's **Actions** tab.
+2. Select **Build ShieldLite Android APK** and open the latest successful run.
+3. Download the `ShieldLite-APK` artifact. A copy is also attached to the workflow's GitHub Release.
 
-### 1. Firebase setup (you already created the project “chatty”)
+## Build locally
 
-1. **Add a Web app**
-   - Project Overview → **+ Add app** → Web (`</>`)
-   - Register the app and **copy the `firebaseConfig` object**
+Open the repository in Android Studio with JDK 17 and Android SDK 35, then run the Gradle task `assembleDebug`.
 
-2. **Enable Authentication**
-   - Build → Authentication → Get started
-   - Sign-in method → **Email/Password** → Enable → Save
+Output: `app/build/outputs/apk/debug/app-debug.apk`.
 
-3. **Create Firestore Database**
-   - Build → Firestore Database → Create database
-   - Start in **test mode** → Choose location → Enable
+## APK size
 
-4. **Paste your config**
-   - Open `firebase-config.js` in this repo
-   - Replace the placeholder with the real config you copied
+ShieldLite does not bundle Chromium or another browser engine. It uses Android System WebView supplied by the phone, and has no third-party runtime libraries. Around 5 MB is a design target, not a guaranteed size; the actual APK size is determined by the generated build.
 
-### 2. Firestore Security Rules
+## Ad-blocking limits
 
-Firestore Database → **Rules** tab → paste this → **Publish**:
+ShieldLite uses WebView request interception and host-based rules. It starts with a small built-in list and can download the [StevenBlack hosts list](https://github.com/StevenBlack/hosts) to broaden coverage. The downloaded list is cached on the device and refreshed approximately once per day when the browser is opened.
 
-```
-rules_version = '2';
-service cloud.firestore {
-  match /databases/{database}/documents {
-    match /users/{userId} {
-      allow read, write: if request.auth != null && request.auth.uid == userId;
-    }
-    match /chats/{chatId} {
-      allow read, write: if request.auth != null;
-    }
-    match /chats/{chatId}/messages/{messageId} {
-      allow read, write: if request.auth != null;
-    }
-    match /typing/{docId} {
-      allow read, write: if request.auth != null;
-    }
-  }
-}
-```
+This is **not** Brave's native Shields engine. It does not implement full Adblock Plus/uBlock filter syntax, cosmetic filtering, scriptlets, or browser-engine-level anti-fingerprinting. It blocks many third-party ad and tracker hosts, but cannot reliably remove ads served from the same domain as the page (including some video-platform ads). Some sites may need a per-site exception or protection turned off.
 
-### 3. Run / Deploy
+The hosts list is downloaded at runtime and is not bundled into the APK.
 
-**Local**
-```bash
-python -m http.server 8000
-```
-Open http://localhost:8000
+## Privacy
 
-**GitHub Pages**
-1. Repo Settings → Pages → Source: Deploy from branch `main` / root
-2. Live at https://subhadip2217.github.io/equation-grapher
+- No analytics or advertising SDK is included.
+- The app requests internet and network-state access only.
+- Website content is rendered by Android System WebView.
+- The filter list is fetched from the upstream URL visible in the source.
 
-**Vercel** — just import the repo (no build needed).
+## Attribution
 
-## How to use with your partner
-
-1. Both open the site
-2. Create accounts with **different emails**
-3. You automatically join the same private chat room
-4. Start texting
-
-## Later: Enable photos / videos / voice notes
-
-1. Upgrade the Firebase project to **Blaze** plan (has a large free tier)
-2. Enable **Storage**
-3. Tell me — I will re-enable the media code in one minute
-
-## Project Structure
-
-```
-├── index.html
-├── style.css
-├── app.js
-├── firebase-config.js   ← paste your keys here
-├── README.md
-└── LICENSE
-```
-
-## License
-
-MIT
-
----
-
-Made for private conversations ❤️
+- [StevenBlack/hosts](https://github.com/StevenBlack/hosts) — optional external hosts blocklist, downloaded at runtime.
+- ShieldLite is independent and is not affiliated with Brave Software.

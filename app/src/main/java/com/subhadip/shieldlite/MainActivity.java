@@ -800,13 +800,6 @@ public class MainActivity extends android.app.Activity {
                     .setItems(items, (dialog, which) -> loadUrl(items[which]))
                     .setNeutralButton("Clear history", (dialog, which) -> {
                         preferences.edit().remove("browsing_history").apply();
-                    tabStates.clear();
-                    tabUrls.clear();
-                    tabTitles.clear();
-                    tabStates.add(new Bundle());
-                    tabUrls.add(webView == null || webView.getUrl() == null ? HOME_URL : webView.getUrl());
-                    tabTitles.add("Current tab");
-                    activeTabIndex = 0;
                         Toast.makeText(this, "History cleared", Toast.LENGTH_SHORT).show();
                     }).setNegativeButton("Close", null).show();
         } catch (Exception ignored) { }
@@ -823,6 +816,14 @@ public class MainActivity extends android.app.Activity {
                         webView.clearHistory();
                         webView.clearFormData();
                     }
+                    preferences.edit().remove("browsing_history").apply();
+                    tabStates.clear();
+                    tabUrls.clear();
+                    tabTitles.clear();
+                    tabStates.add(new Bundle());
+                    tabUrls.add(webView == null || webView.getUrl() == null ? HOME_URL : webView.getUrl());
+                    tabTitles.add("Current tab");
+                    activeTabIndex = 0;
                     CookieManager.getInstance().removeAllCookies(value -> { });
                     CookieManager.getInstance().flush();
                     WebStorage.getInstance().deleteAllData();

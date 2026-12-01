@@ -420,9 +420,10 @@ public class MainActivity extends Activity {
         if (activeTab == null) return;
         BrowserTab closing = activeTab;
         tabs.remove(closing);
-        closing.session.close();
+        if (geckoView != null) geckoView.releaseSession();
+        activeTab = null;
+        try { closing.session.close(); } catch (Throwable ignored) { }
         if (tabs.isEmpty()) {
-            activeTab = null;
             openNewTab(HOME_URL);
         } else {
             switchToTab(tabs.get(Math.max(0, tabs.size() - 1)));

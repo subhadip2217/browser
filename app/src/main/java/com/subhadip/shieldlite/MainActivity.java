@@ -25,7 +25,6 @@ import android.widget.Toast;
 import android.webkit.URLUtil;
 
 import org.json.JSONArray;
-import org.mozilla.geckoview.AllowOrDeny;
 import org.mozilla.geckoview.GeckoResult;
 import org.mozilla.geckoview.GeckoRuntime;
 import org.mozilla.geckoview.GeckoRuntimeSettings;
@@ -68,6 +67,8 @@ public class MainActivity extends Activity {
         final GeckoSession session;
         String url = HOME_URL;
         String title = "New tab";
+        boolean canGoBack;
+        boolean canGoForward;
 
         BrowserTab(GeckoSession session) {
             this.session = session;
@@ -243,6 +244,18 @@ public class MainActivity extends Activity {
             }
 
             @Override
+            public void onCanGoBack(GeckoSession source, boolean canGoBack) {
+                BrowserTab tab = findTab(source);
+                if (tab != null) tab.canGoBack = canGoBack;
+            }
+
+            @Override
+            public void onCanGoForward(GeckoSession source, boolean canGoForward) {
+                BrowserTab tab = findTab(source);
+                if (tab != null) tab.canGoForward = canGoForward;
+            }
+
+            @Override
             public GeckoResult<GeckoSession> onNewSession(GeckoSession source, String uri) {
                 if (tabs.size() >= 8) {
                     runOnUiThread(() -> Toast.makeText(MainActivity.this,
@@ -278,13 +291,12 @@ public class MainActivity extends Activity {
 
             @Override
             public void onPageStop(GeckoSession source, boolean success) {
+                BrowserTab tab = findTab(source);
                 if (source == activeSession()) {
                     progressBar.setVisibility(View.GONE);
-                    addressBar.setText(source.getCurrentUri());
+                    if (tab != null) addressBar.setText(tab.url);
                 }
-                BrowserTab tab = findTab(source);
                 if (success && tab != null) {
-                    tab.url = source.getCurrentUri() == null ? tab.url : source.getCurrentUri();
                     saveHistory(tab.url);
                 }
             }
@@ -355,7 +367,7 @@ public class MainActivity extends Activity {
             tab.session.setFocused(true);
             geckoView.setSession(tab.session);
             runtime.getWebExtensionController().setTabActive(tab.session, true);
-            addressBar.setText(tab.session.getCurrentUri() == null ? tab.url : tab.session.getCurrentUri());
+            addressBar.setText(tab.url);
             updateShieldStatus();
         } catch (Throwable error) {
             Toast.makeText(this, "Could not switch tab", Toast.LENGTH_SHORT).show();
@@ -391,11 +403,11 @@ public class MainActivity extends Activity {
     }
 
     private void goBack() {
-        if (activeSession() != null && activeSession().canGoBack()) activeSession().goBack();
+        if (activeTab != null && activeTab.canGoBack) activeTab.session.goBack();
     }
 
     private void goForward() {
-        if (activeSession() != null && activeSession().canGoForward()) activeSession().goForward();
+        if (activeTab != null && activeTab.canGoForward) activeTab.session.goForward();
     }
 
     private void showTabs() {
@@ -573,8 +585,8 @@ public class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
-        if (activeSession() != null && activeSession().canGoBack()) {
-            activeSession().goBack();
+        if (activeTab != null && activeTab.canGoBack) {
+            activeTab.session.goBack();
         } else if (tabs.size() > 1) {
             closeCurrentTab();
         } else {

@@ -304,6 +304,7 @@ public class MainActivity extends android.app.Activity {
             public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
                 super.onPageStarted(view, url, favicon);
                 addressBar.setText(url);
+                if (activeTabIndex < tabUrls.size()) tabUrls.set(activeTabIndex, url);
                 Uri parsed = Uri.parse(url);
                 currentPageUrl = url;
                 currentPageHost = parsed.getHost() == null ? "" : parsed.getHost().toLowerCase(Locale.ROOT);
@@ -315,6 +316,8 @@ public class MainActivity extends android.app.Activity {
             public void onPageFinished(WebView view, String url) {
                 super.onPageFinished(view, url);
                 addressBar.setText(url);
+                if (activeTabIndex < tabUrls.size()) tabUrls.set(activeTabIndex, url);
+                recordHistory(url);
                 progressBar.setProgress(100);
                 progressBar.setVisibility(View.GONE);
                 updateShieldStatus();
@@ -347,6 +350,13 @@ public class MainActivity extends android.app.Activity {
         });
 
         webView.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public void onReceivedTitle(WebView view, String title) {
+                if (title != null && !title.trim().isEmpty() && activeTabIndex < tabTitles.size()) {
+                    tabTitles.set(activeTabIndex, title);
+                }
+            }
+
             @Override
             public void onProgressChanged(WebView view, int newProgress) {
                 progressBar.setProgress(newProgress);
@@ -466,6 +476,7 @@ public class MainActivity extends android.app.Activity {
         if (webView == null) return;
         final int generation = ++navigationGeneration;
         currentPageUrl = url;
+        if (activeTabIndex < tabUrls.size()) tabUrls.set(activeTabIndex, url);
         Uri uri = Uri.parse(url);
         currentPageHost = uri.getHost() == null ? "" : uri.getHost().toLowerCase(Locale.ROOT);
 
@@ -677,27 +688,22 @@ public class MainActivity extends android.app.Activity {
 
     private void showMenu() {
         String[] choices = {
+                "New tab", "Switch tabs", "Browsing history", "Close current tab",
                 "Reload page", "Update ad-block list", "Clear browsing data",
                 "Share current page", "About ShieldLite"
         };
         new AlertDialog.Builder(this).setTitle("Browser menu")
                 .setItems(choices, (dialog, which) -> {
                     switch (which) {
-                        case 0:
-                            if (webView != null) webView.reload();
-                            break;
-                        case 1:
-                            updateBlocklist(true);
-                            break;
-                        case 2:
-                            clearBrowsingData();
-                            break;
-                        case 3:
-                            shareCurrentPage();
-                            break;
-                        case 4:
-                            showAbout();
-                            break;
+                        case 0: createTab(); break;
+                        case 1: showTabs(); break;
+                        case 2: showHistory(); break;
+                        case 3: closeCurrentTab(); break;
+                        case 4: if (webView != null) webView.reload(); break;
+                        case 5: updateBlocklist(true); break;
+                        case 6: clearBrowsingData(); break;
+                        case 7: shareCurrentPage(); break;
+                        case 8: showAbout(); break;
                     }
                 }).show();
     }

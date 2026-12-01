@@ -193,7 +193,7 @@ public final class AdblockManager {
 
         AdblockEngine candidate = null;
         try {
-            candidate = AdblockEngine.create();
+            candidate = AdblockEngine.Companion.create();
             if (!candidate.deserializeFrom(engineFile)) {
                 candidate.close();
                 return false;
@@ -218,11 +218,11 @@ public final class AdblockManager {
             String rules = readAllFilterFiles();
             rules = (rules.isEmpty() ? "" : rules + "\n") + FALLBACK_FILTERS;
 
-            candidate = AdblockEngine.create();
+            candidate = AdblockEngine.Companion.create();
             boolean filtersLoaded = candidate.loadFilterList(rules);
             if (!filtersLoaded) {
                 candidate.close();
-                candidate = AdblockEngine.create();
+                candidate = AdblockEngine.Companion.create();
                 if (!candidate.loadFilterList(FALLBACK_FILTERS)) {
                     candidate.close();
                     return false;

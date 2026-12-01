@@ -114,6 +114,10 @@ public class MainActivity extends android.app.Activity {
 
     private SharedPreferences preferences;
     private WebView webView;
+    private final java.util.ArrayList<Bundle> tabStates = new java.util.ArrayList<>();
+    private final java.util.ArrayList<String> tabUrls = new java.util.ArrayList<>();
+    private final java.util.ArrayList<String> tabTitles = new java.util.ArrayList<>();
+    private int activeTabIndex = 0;
     private EditText addressBar;
     private TextView shieldStatus;
     private ProgressBar progressBar;
@@ -378,6 +382,9 @@ public class MainActivity extends android.app.Activity {
                     });
         }
 
+        tabStates.add(new Bundle());
+        tabUrls.add(HOME_URL);
+        tabTitles.add("New tab");
         root.addView(webView, new LinearLayout.LayoutParams(-1, 0, 1));
         View divider = new View(this);
         divider.setBackgroundColor(Color.rgb(34, 44, 65));
@@ -693,6 +700,102 @@ public class MainActivity extends android.app.Activity {
                             break;
                     }
                 }).show();
+    }
+
+    private void saveActiveTab() {
+        if (webView == null || activeTabIndex >= tabStates.size()) return;
+        Bundle state = new Bundle();
+        webView.saveState(state);
+        tabStates.set(activeTabIndex, state);
+        if (webView.getUrl() != null) tabUrls.set(activeTabIndex, webView.getUrl());
+    }
+
+    private void createTab() {
+        saveActiveTab();
+        tabStates.add(new Bundle());
+        tabUrls.add(HOME_URL);
+        tabTitles.add("New tab");
+        activeTabIndex = tabStates.size() - 1;
+        currentPageUrl = HOME_URL;
+        currentPageHost = "";
+        addressBar.setText("");
+        loadUrl(HOME_URL);
+        Toast.makeText(this, "New tab opened", Toast.LENGTH_SHORT).show();
+    }
+
+    private void showTabs() {
+        saveActiveTab();
+        String[] labels = new String[tabStates.size()];
+        for (int i = 0; i < labels.length; i++) {
+            labels[i] = (i == activeTabIndex ? "✓  " : "") + tabTitles.get(i) + "\n" + tabUrls.get(i);
+        }
+        new AlertDialog.Builder(this).setTitle("Open tabs • " + labels.length)
+                .setItems(labels, (dialog, which) -> switchTab(which))
+                .setPositiveButton("New tab", (dialog, which) -> createTab())
+                .setNegativeButton("Close", null).show();
+    }
+
+    private void switchTab(int index) {
+        if (index < 0 || index >= tabStates.size() || index == activeTabIndex) return;
+        saveActiveTab();
+        activeTabIndex = index;
+        webView.stopLoading();
+        webView.restoreState(tabStates.get(index));
+        currentPageUrl = tabUrls.get(index);
+        Uri uri = Uri.parse(currentPageUrl);
+        currentPageHost = uri.getHost() == null ? "" : uri.getHost().toLowerCase(Locale.ROOT);
+        addressBar.setText(currentPageUrl.equals(HOME_URL) ? "" : currentPageUrl);
+        updateShieldStatus();
+    }
+
+    private void closeCurrentTab() {
+        if (tabStates.size() == 1) {
+            loadUrl(HOME_URL);
+            return;
+        }
+        tabStates.remove(activeTabIndex);
+        tabUrls.remove(activeTabIndex);
+        tabTitles.remove(activeTabIndex);
+        activeTabIndex = Math.min(activeTabIndex, tabStates.size() - 1);
+        webView.stopLoading();
+        webView.restoreState(tabStates.get(activeTabIndex));
+        currentPageUrl = tabUrls.get(activeTabIndex);
+        Uri uri = Uri.parse(currentPageUrl);
+        currentPageHost = uri.getHost() == null ? "" : uri.getHost().toLowerCase(Locale.ROOT);
+        addressBar.setText(currentPageUrl.equals(HOME_URL) ? "" : currentPageUrl);
+    }
+
+    private void recordHistory(String url) {
+        if (url == null || !(url.startsWith("http://") || url.startsWith("https://"))) return;
+        try {
+            org.json.JSONArray old = new org.json.JSONArray(preferences.getString("browsing_history", "[]"));
+            org.json.JSONArray next = new org.json.JSONArray();
+            next.put(url);
+            for (int i = 0; i < old.length() && next.length() < 100; i++) {
+                String item = old.optString(i);
+                if (!url.equals(item)) next.put(item);
+            }
+            preferences.edit().putString("browsing_history", next.toString()).apply();
+        } catch (Exception ignored) { }
+    }
+
+    private void showHistory() {
+        try {
+            org.json.JSONArray data = new org.json.JSONArray(preferences.getString("browsing_history", "[]"));
+            if (data.length() == 0) {
+                new AlertDialog.Builder(this).setTitle("History").setMessage("No browsing history yet.")
+                        .setPositiveButton("OK", null).show();
+                return;
+            }
+            String[] items = new String[data.length()];
+            for (int i = 0; i < data.length(); i++) items[i] = data.optString(i);
+            new AlertDialog.Builder(this).setTitle("Browsing history")
+                    .setItems(items, (dialog, which) -> loadUrl(items[which]))
+                    .setNeutralButton("Clear history", (dialog, which) -> {
+                        preferences.edit().remove("browsing_history").apply();
+                        Toast.makeText(this, "History cleared", Toast.LENGTH_SHORT).show();
+                    }).setNegativeButton("Close", null).show();
+        } catch (Exception ignored) { }
     }
 
     private void clearBrowsingData() {

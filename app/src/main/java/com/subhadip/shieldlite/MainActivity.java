@@ -327,7 +327,7 @@ public class MainActivity extends android.app.Activity {
                     adblockManager.getCosmeticResources(finishedUrl, resources -> {
                         if (resources != null && webView != null
                                 && finishedUrl.equals(currentPageUrl)) {
-                            String script = AdblockManager.buildDocumentStartScript(resources);
+                            String script = buildPageProtectionScript(resources, finishedUrl);
                             if (!script.isEmpty()) webView.evaluateJavascript(script, null);
                         }
                     });
@@ -497,7 +497,7 @@ public class MainActivity extends android.app.Activity {
 
         adblockManager.getCosmeticResources(url, resources -> {
             if (webView == null || generation != navigationGeneration) return;
-            String script = AdblockManager.buildDocumentStartScript(resources);
+            String script = buildPageProtectionScript(resources, finishedUrl);
             if (!script.isEmpty()) {
                 try {
                     String origin = uri.getScheme() + "://" + uri.getAuthority();
@@ -509,6 +509,35 @@ public class MainActivity extends android.app.Activity {
             }
             webView.loadUrl(url);
         });
+    }
+
+    private String buildPageProtectionScript(CosmeticResources resources, String pageUrl) {
+        String script = AdblockManager.buildDocumentStartScript(resources);
+        try {
+            Uri page = Uri.parse(pageUrl);
+            String host = page.getHost();
+            if (host == null) return script;
+            host = host.toLowerCase(Locale.ROOT);
+            if (!(host.equals("youtube.com") || host.endsWith(".youtube.com"))) return script;
+
+            // Hide ad-only visual slots and overlays. This does not interfere with
+            // googlevideo playback URLs or the YouTube Music player itself.
+            String css = "#player-ads,#masthead-ad,ytd-ad-slot-renderer,"
+                    + "ytd-display-ad-renderer,ytd-promoted-sparkles-web-renderer,"
+                    + "ytd-promoted-video-renderer,ytd-in-feed-ad-layout-renderer,"
+                    + ".ytp-ad-overlay-container,.ytp-ad-overlay-slot,"
+                    + "ytmusic-mealbar-promo-renderer,ytmusic-ad-slot-renderer,"
+                    + "ytmusic-promoted-shelf-renderer{display:none!important;}";
+            script += "(function(){var css=" + org.json.JSONObject.quote(css) + ";"
+                    + "function add(){var root=document.documentElement;if(!root)return false;"
+                    + "var s=document.getElementById('__shieldlite_youtube_ads');"
+                    + "if(!s){s=document.createElement('style');s.id='__shieldlite_youtube_ads';root.appendChild(s);}"
+                    + "s.textContent=css;return true;}"
+                    + "if(!add()){var o=new MutationObserver(function(){if(add())o.disconnect();});"
+                    + "o.observe(document,{childList:true,subtree:true});}"
+                    + "})();";
+        } catch (Throwable ignored) { }
+        return script;
     }
 
     private WebResourceResponse interceptAdRequest(WebResourceRequest request) {

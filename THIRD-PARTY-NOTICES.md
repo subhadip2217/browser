@@ -1,9 +1,7 @@
 # Third-party notices
 
-- `io.github.mlm-games:adblock:0.1.3`: Android JNI wrapper for Brave adblock-rust, MPL-2.0. https://github.com/mlm-games/adblock-rs-kt-wrapper
-- Brave adblock-rust: MPL-2.0. https://github.com/brave/adblock-rust
-- uBlock Origin uAssets filter lists: GPL-3.0 repository. Filter text is downloaded at runtime from https://github.com/uBlockOrigin/uAssets
-- EasyList and EasyPrivacy: https://easylist.to/
-- AndroidX WebKit: https://developer.android.com/jetpack/androidx/releases/webkit
+- Mozilla GeckoView 161.0.20261118180411: browser engine distributed under the Mozilla Public License 2.0. https://mozilla.org/MPL/2.0/
+- uBlock Origin: bundled from the official Firefox Add-ons distribution at build time. Copyright Raymond Hill and contributors; GNU General Public License v3.0 only. https://github.com/gorhill/uBlock
+- AndroidX Core 1.16.0: Apache License 2.0. https://developer.android.com/jetpack/androidx
 
-Filter lists are fetched at runtime and are not bundled in the APK. Their maintainers retain their respective rights and licensing terms.
+The uBlock Origin XPI is downloaded from the official Mozilla Add-ons distribution endpoint during the CI build and unpacked into the APK as a built-in GeckoView WebExtension. Its own licence and notices are included in the extension package.

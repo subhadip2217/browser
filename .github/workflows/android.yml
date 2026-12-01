@@ -54,7 +54,7 @@ jobs:
           grep -E '"(name|version|id)"' app/src/main/assets/ublock/manifest.json | head -n 8
 
       - name: Build APK
-        run: gradle --no-daemon assembleDebug
+        run: gradle --no-daemon -PpreviewBuild=true assembleDebug
 
       - name: Verify APK
         run: |

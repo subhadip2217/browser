@@ -3,6 +3,7 @@ plugins {
 }
 
 val ciBuildNumber = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
+val isPreviewBuild = providers.gradleProperty("previewBuild").orNull == "true"
 
 android {
     namespace = "com.subhadip.shieldlite"
@@ -13,7 +14,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.subhadip.shieldlite"
+        applicationId = if (isPreviewBuild) "com.subhadip.shieldlite.preview" else "com.subhadip.shieldlite"
         minSdk = 26
         targetSdk = 35
         versionCode = ciBuildNumber
@@ -39,6 +40,9 @@ android {
     }
 
     packaging {
+        jniLibs {
+            useLegacyPackaging = true
+        }
         resources {
             excludes += setOf(
                 "META-INF/AL2.0",

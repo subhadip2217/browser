@@ -41,7 +41,7 @@ GitHub Actions builds an ARM64 debug APK on pushes to `main`.
 2. Open the latest successful **Build ShieldLite Android APK** run.
 3. Download the `ShieldLite-Advanced-APK` artifact or use the GitHub Release attached to that run.
 
-Build requirements: JDK 21, Android SDK 35 and Gradle 8.9. The app targets Android 8.0 (API 26) or later because the native adblock wrapper requires API 26. The APK packages ARM64 native code only.
+Build requirements: JDK 21, Android Gradle Plugin 9.1.1, Gradle 9.3.1 and Android SDK 37. The app targets Android 8.0 (API 26) or later because the native adblock wrapper requires API 26. The APK packages ARM64 native code only.
 
 ## Dependencies and attribution
 

@@ -23,7 +23,7 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: "8.9"
+          gradle-version: "9.3.1"
       - name: Configure Android SDK
         shell: bash
         run: |
@@ -38,14 +38,14 @@ jobs:
             exit 1
           fi
           yes | "$SDKMANAGER" --licenses >/dev/null || true
-          "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0"
+          "$SDKMANAGER" "platforms;android-37" "build-tools;36.0.0"
       - name: Build APK
         run: gradle --no-daemon assembleDebug
       - name: Verify APK exists
         run: |
           test -s app/build/outputs/apk/debug/app-debug.apk
           ls -lh app/build/outputs/apk/debug/app-debug.apk
-          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging app/build/outputs/apk/debug/app-debug.apk | head -n 5
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging app/build/outputs/apk/debug/app-debug.apk | head -n 5
       - name: Rename APK
         run: cp app/build/outputs/apk/debug/app-debug.apk "app/build/outputs/apk/debug/ShieldLite-v1.1-$BUILD_NUMBER.apk"
         env:

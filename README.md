@@ -6,13 +6,14 @@ A lightweight Android browser based on the device's Android System WebView and B
 
 ShieldLite replaces the original hosts-only blocker with Brave's native `adblock-rust` engine. It downloads and combines these maintained filter sources:
 
-- uBlock Origin core, general, mobile, quick-fix, unbreak, privacy and uBOL-compatible filter lists
-- EasyList
-- EasyPrivacy
+- uBlock Origin core, general, mobile, quick-fix, unbreak, privacy, annoyances, badware, resource-abuse and uBOL-compatible filter lists
+- EasyList and EasyPrivacy
+- AdGuard Base and Tracking Protection
+- Peter Lowe’s Ad and tracking server list
 
 The engine evaluates WebView subresource requests using the page URL and request type. It supports network rules, exceptions, redirects/rewrites, cosmetic CSS and supported uBlock-style scriptlets. Where supported by the installed WebView provider, AndroidX WebKit injects cosmetic/scriptlet code at document start and intercepts Service Worker requests.
 
-Filter lists are downloaded at runtime and refreshed about once per day. A compiled engine is cached locally, reducing repeated parsing on later launches. The initial filter download/build needs an internet connection and may take longer than normal browser startup.
+Filter lists are downloaded at runtime and refreshed about once per day. The engine cache is versioned so the expanded filter set is rebuilt after this update. Larger lists require more initial download time and storage. A compiled engine is cached locally, reducing repeated parsing on later launches. The initial filter download/build needs an internet connection and may take longer than normal browser startup.
 
 ### YouTube
 

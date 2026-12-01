@@ -62,9 +62,9 @@ public final class AdblockManager {
             new FilterSource("easyprivacy",
                     "https://easylist.to/easylist/easyprivacy.txt"),
             new FilterSource("adguard-base",
-                    "https://raw.githubusercontent.com/AdguardTeam/Filters/master/BaseFilter/sections/adservers.txt"),
+                    "https://filters.adtidy.org/android/filters/2_optimized.txt"),
             new FilterSource("adguard-tracking",
-                    "https://raw.githubusercontent.com/AdguardTeam/Filters/master/SpywareFilter/sections/tracking.txt"),
+                    "https://filters.adtidy.org/android/filters/3_optimized.txt"),
             new FilterSource("peter-lowe",
                     "https://pgl.yoyo.org/adservers/serverlist.php?hostformat=adblockplus&showintro=0&mimetype=plaintext")
     };

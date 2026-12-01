@@ -1,4 +1,5 @@
 name: Build ShieldLite GeckoView + uBlock Origin APK
+# Re-trigger build for compressed ARM64 preview APK
 
 on:
   push:

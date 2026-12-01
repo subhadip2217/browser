@@ -52,6 +52,7 @@ android {
 }
 
 dependencies {
+    implementation("androidx.core:core:1.16.0")
     implementation("io.github.mlm-games:adblock:0.1.3")
     implementation("androidx.webkit:webkit:1.14.0")
 }

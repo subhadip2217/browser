@@ -31,10 +31,10 @@ import java.util.concurrent.locks.ReentrantReadWriteLock;
 
 /** Brave adblock-rust integration with uBlock-style network and cosmetic filters. */
 public final class AdblockManager {
-    private static final String ENGINE_VERSION = "adblock-rust-0.13-wrapper-0.1.3";
+    private static final String ENGINE_VERSION = "adblock-rust-0.13-wrapper-0.1.3-filters2";
     private static final long UPDATE_INTERVAL_MS = 24L * 60L * 60L * 1000L;
-    private static final int MAX_FILTER_FILE_BYTES = 12 * 1024 * 1024;
-    private static final int MAX_TOTAL_FILTER_CHARS = 30 * 1024 * 1024;
+    private static final int MAX_FILTER_FILE_BYTES = 20 * 1024 * 1024;
+    private static final int MAX_TOTAL_FILTER_CHARS = 80 * 1024 * 1024;
 
     private static final FilterSource[] FILTER_SOURCES = new FilterSource[] {
             new FilterSource("ublock-filters",
@@ -51,10 +51,22 @@ public final class AdblockManager {
                     "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/privacy.txt"),
             new FilterSource("ublock-lite",
                     "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/ubol-filters.txt"),
+            new FilterSource("ublock-annoyances",
+                    "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/annoyances.txt"),
+            new FilterSource("ublock-badware",
+                    "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/badware.txt"),
+            new FilterSource("ublock-resource-abuse",
+                    "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/resource-abuse.txt"),
             new FilterSource("easylist",
                     "https://easylist.to/easylist/easylist.txt"),
             new FilterSource("easyprivacy",
-                    "https://easylist.to/easylist/easyprivacy.txt")
+                    "https://easylist.to/easylist/easyprivacy.txt"),
+            new FilterSource("adguard-base",
+                    "https://raw.githubusercontent.com/AdguardTeam/Filters/master/BaseFilter/sections/adservers.txt"),
+            new FilterSource("adguard-tracking",
+                    "https://raw.githubusercontent.com/AdguardTeam/Filters/master/SpywareFilter/sections/tracking.txt"),
+            new FilterSource("peter-lowe",
+                    "https://pgl.yoyo.org/adservers/serverlist.php?hostformat=adblockplus&showintro=0&mimetype=plaintext")
     };
 
     private static final String FALLBACK_FILTERS =

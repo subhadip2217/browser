@@ -523,6 +523,15 @@ public class MainActivity extends android.app.Activity {
         String url = uri.toString();
         if (host == null || url.isEmpty()) return null;
 
+        // YouTube's ad-init handshake can be served from googlevideo.com,
+        // so block only the narrowly identified ad handshake, never video streams.
+        if (isYouTubeAdRequest(url, currentPageUrl)) {
+            blockedCount.incrementAndGet();
+            if (adblockManager != null) adblockManager.onBlocked();
+            runOnUiThread(this::updateShieldStatus);
+            return blockedResponse();
+        }
+
         if (adblockManager == null || !adblockManager.isReady()) {
             return isBlockedHost(host) ? blockedResponse() : null;
         }
@@ -563,6 +572,28 @@ public class MainActivity extends android.app.Activity {
             return blockedResponse();
         }
         return null;
+    }
+
+    private boolean isYouTubeAdRequest(String requestUrl, String pageUrl) {
+        try {
+            Uri page = Uri.parse(pageUrl);
+            String pageHost = page.getHost();
+            if (pageHost == null) return false;
+            pageHost = pageHost.toLowerCase(Locale.ROOT);
+            if (!(pageHost.equals("youtube.com") || pageHost.endsWith(".youtube.com"))) return false;
+
+            Uri request = Uri.parse(requestUrl);
+            String requestHost = request.getHost();
+            if (requestHost == null) return false;
+            requestHost = requestHost.toLowerCase(Locale.ROOT);
+            if (!(requestHost.equals("googlevideo.com") || requestHost.endsWith(".googlevideo.com"))) return false;
+            if (!"/initplayback".equals(request.getPath())) return false;
+
+            return "youtube".equalsIgnoreCase(request.getQueryParameter("source"))
+                    && request.getQueryParameter("oad") != null;
+        } catch (Throwable ignored) {
+            return false;
+        }
     }
 
     private WebResourceResponse blockedResponse() {

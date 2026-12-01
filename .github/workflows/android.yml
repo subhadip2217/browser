@@ -6,6 +6,9 @@ on:
     branches:
       - main
       - feature/geckoview-ublock-adblock
+  pull_request:
+    branches:
+      - main
   workflow_dispatch:
 
 permissions:
@@ -79,7 +82,7 @@ jobs:
           retention-days: 30
 
       - name: Publish preview APK release
-        if: startsWith(github.ref, 'refs/heads/feature/')
+        if: startsWith(github.ref, 'refs/heads/feature/') || startsWith(github.head_ref, 'feature/')
         uses: softprops/action-gh-release@v2
         with:
           tag_name: gecko-ublock-${{ github.run_number }}

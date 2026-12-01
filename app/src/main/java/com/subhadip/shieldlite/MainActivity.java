@@ -325,8 +325,7 @@ public class MainActivity extends android.app.Activity {
                         && blockingEnabled && adblockManager != null && adblockManager.isReady()) {
                     final String finishedUrl = url;
                     adblockManager.getCosmeticResources(finishedUrl, resources -> {
-                        if (resources != null && webView != null
-                                && finishedUrl.equals(currentPageUrl)) {
+                        if (webView != null && finishedUrl.equals(currentPageUrl)) {
                             String script = buildPageProtectionScript(resources, finishedUrl);
                             if (!script.isEmpty()) webView.evaluateJavascript(script, null);
                         }

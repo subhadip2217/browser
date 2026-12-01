@@ -497,7 +497,7 @@ public class MainActivity extends android.app.Activity {
 
         adblockManager.getCosmeticResources(url, resources -> {
             if (webView == null || generation != navigationGeneration) return;
-            String script = buildPageProtectionScript(resources, finishedUrl);
+            String script = buildPageProtectionScript(resources, url);
             if (!script.isEmpty()) {
                 try {
                     String origin = uri.getScheme() + "://" + uri.getAuthority();

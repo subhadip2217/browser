@@ -31,20 +31,20 @@ import java.util.concurrent.locks.ReentrantReadWriteLock;
 
 /** Brave adblock-rust integration with uBlock-style network and cosmetic filters. */
 public final class AdblockManager {
-    private static final String ENGINE_VERSION = "adblock-rust-0.13-wrapper-0.1.3-filters2";
+    private static final String ENGINE_VERSION = "adblock-rust-0.13-wrapper-0.1.3-youtube-boost1";
     private static final long UPDATE_INTERVAL_MS = 24L * 60L * 60L * 1000L;
     private static final int MAX_FILTER_FILE_BYTES = 20 * 1024 * 1024;
     private static final int MAX_TOTAL_FILTER_CHARS = 80 * 1024 * 1024;
 
     private static final FilterSource[] FILTER_SOURCES = new FilterSource[] {
             new FilterSource("ublock-filters",
-                    "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/filters.txt"),
+                    "https://ublockorigin.github.io/uAssetsCDN/filters/filters.txt"),
             new FilterSource("ublock-general",
                     "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/filters-general.txt"),
             new FilterSource("ublock-mobile",
                     "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/filters-mobile.txt"),
             new FilterSource("ublock-quick-fixes",
-                    "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/quick-fixes.txt"),
+                    "https://ublockorigin.github.io/uAssetsCDN/filters/quick-fixes.txt"),
             new FilterSource("ublock-unbreak",
                     "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/unbreak.txt"),
             new FilterSource("ublock-privacy",
@@ -151,10 +151,14 @@ public final class AdblockManager {
             boolean loaded = restoreEngine();
             if (loaded) notifyReady(listener, true, "Advanced ad blocking is ready");
 
+            String cachedEngineVersion = preferences.getString("engine_version", "");
+            boolean engineVersionChanged = !ENGINE_VERSION.equals(cachedEngineVersion);
             long lastUpdate = preferences.getLong("filter_lists_updated", 0L);
             boolean stale = System.currentTimeMillis() - lastUpdate > UPDATE_INTERVAL_MS;
             if (!loaded || stale) {
-                downloadFilterLists(!hasAnyFilterFiles());
+                // A new app build should fetch the latest quick-fix rules immediately,
+                // rather than rebuilding from a still-fresh but outdated cached list.
+                downloadFilterLists(!hasAnyFilterFiles() || engineVersionChanged);
                 boolean built = buildAndInstallEngine();
                 if (built) {
                     notifyReady(listener, true,

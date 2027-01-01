@@ -17,7 +17,7 @@ android {
         minSdk = 26
         targetSdk = 35
         versionCode = ciBuildNumber
-        versionName = "1.1.$ciBuildNumber"
+        versionName = "1.2.$ciBuildNumber"
         ndk {
             abiFilters += listOf("arm64-v8a")
         }
@@ -53,6 +53,6 @@ android {
 
 dependencies {
     implementation("androidx.core:core:1.16.0")
+    implementation("androidx.webkit:webkit:1.16.0")
     implementation("io.github.mlm-games:adblock:0.1.3")
-    implementation("androidx.webkit:webkit:1.14.0")
 }

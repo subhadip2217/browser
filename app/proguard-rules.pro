@@ -2,5 +2,8 @@
 -keepclasseswithmembernames class * {
     native <methods>;
 }
--keep class com.subhadip.shieldlite.MainActivity { *; }
--keep class com.subhadip.shieldlite.AdblockManager { *; }
+-keep class com.subhadip.shieldlite.** { *; }
+-keepclassmembers class com.subhadip.shieldlite.MainActivity$ShieldLiteBridge {
+    @android.webkit.JavascriptInterface <methods>;
+}
+-keepattributes JavascriptInterface,Signature,InnerClasses,EnclosingMethod

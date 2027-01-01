@@ -2,9 +2,9 @@ package com.subhadip.shieldlite;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
-import android.webkit.WebResourceResponse;
 
 import org.json.JSONObject;
 import org.mlm.adblock.AdblockEngine;
@@ -16,12 +16,13 @@ import java.io.BufferedReader;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
+import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
-import java.util.HashMap;
+import java.util.Collections;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
@@ -29,70 +30,111 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.ReentrantReadWriteLock;
 
-/** Brave adblock-rust integration with uBlock-style network and cosmetic filters. */
+/**
+ * Brave adblock-rust integration with uBlock-style network and cosmetic filters.
+ *
+ * The engine is kept alive while a replacement is built, so a failed download or
+ * parse never leaves the browser without its previous protection. The small
+ * built-in list is installed immediately when no cached engine exists.
+ */
 public final class AdblockManager {
     private static final String ENGINE_VERSION = "adblock-rust-0.13-wrapper-0.1.3-brave-level2";
     private static final long UPDATE_INTERVAL_MS = 24L * 60L * 60L * 1000L;
     private static final int MAX_FILTER_FILE_BYTES = 20 * 1024 * 1024;
     private static final int MAX_TOTAL_FILTER_CHARS = 80 * 1024 * 1024;
+    private static final String KEY_GLOBAL_PROTECTION = "protection_enabled";
 
+    /*
+     * This is the default Brave/uBlock family, plus optional mobile, privacy,
+     * annoyance and safety lists already shipped by the original project.
+     * Lists are downloaded at runtime rather than making the APK larger.
+     */
     private static final FilterSource[] FILTER_SOURCES = new FilterSource[] {
-            // Core uBlock Origin
             new FilterSource("ublock-filters",
                     "https://ublockorigin.github.io/uAssetsCDN/filters/filters.txt"),
+            new FilterSource("ublock-2020",
+                    "https://ublockorigin.github.io/uAssetsCDN/filters/filters-2020.txt"),
+            new FilterSource("ublock-2021",
+                    "https://ublockorigin.github.io/uAssetsCDN/filters/filters-2021.txt"),
+            new FilterSource("ublock-2022",
+                    "https://ublockorigin.github.io/uAssetsCDN/filters/filters-2022.txt"),
+            new FilterSource("ublock-2023",
+                    "https://ublockorigin.github.io/uAssetsCDN/filters/filters-2023.txt"),
+            new FilterSource("ublock-2024",
+                    "https://ublockorigin.github.io/uAssetsCDN/filters/filters-2024.txt"),
+            new FilterSource("ublock-2025",
+                    "https://ublockorigin.github.io/uAssetsCDN/filters/filters-2025.txt"),
+            new FilterSource("ublock-2026",
+                    "https://ublockorigin.github.io/uAssetsCDN/filters/filters-2026.txt"),
+            new FilterSource("ublock-2027",
+                    "https://ublockorigin.github.io/uAssetsCDN/filters/filters-2027.txt"),
             new FilterSource("ublock-general",
-                    "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/filters-general.txt"),
+                    "https://ublockorigin.github.io/uAssetsCDN/filters/filters-general.txt"),
             new FilterSource("ublock-mobile",
-                    "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/filters-mobile.txt"),
+                    "https://ublockorigin.github.io/uAssetsCDN/filters/filters-mobile.txt"),
             new FilterSource("ublock-quick-fixes",
                     "https://ublockorigin.github.io/uAssetsCDN/filters/quick-fixes.txt"),
             new FilterSource("ublock-unbreak",
-                    "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/unbreak.txt"),
+                    "https://ublockorigin.github.io/uAssetsCDN/filters/unbreak.txt"),
             new FilterSource("ublock-privacy",
-                    "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/privacy.txt"),
-            new FilterSource("ublock-lite",
-                    "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/ubol-filters.txt"),
+                    "https://ublockorigin.github.io/uAssetsCDN/filters/privacy.txt"),
+            new FilterSource("ublock-privacy-removeparam",
+                    "https://ublockorigin.github.io/uAssetsCDN/filters/privacy-removeparam.txt"),
             new FilterSource("ublock-annoyances",
-                    "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/annoyances.txt"),
+                    "https://ublockorigin.github.io/uAssetsCDN/filters/annoyances.txt"),
+            new FilterSource("ublock-annoyances-cookies",
+                    "https://ublockorigin.github.io/uAssetsCDN/filters/annoyances-cookies.txt"),
             new FilterSource("ublock-badware",
-                    "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/badware.txt"),
+                    "https://ublockorigin.github.io/uAssetsCDN/filters/badware.txt"),
             new FilterSource("ublock-resource-abuse",
-                    "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/resource-abuse.txt"),
-            // EasyList family
-            new FilterSource("easylist",
-                    "https://easylist.to/easylist/easylist.txt"),
-            new FilterSource("easyprivacy",
-                    "https://easylist.to/easylist/easyprivacy.txt"),
-            new FilterSource("easylist-cookie",
-                    "https://easylist.to/easylist/easylist-cookie.txt"),
-            // AdGuard (optimized for mobile)
-            new FilterSource("adguard-base",
-                    "https://filters.adtidy.org/android/filters/2_optimized.txt"),
-            new FilterSource("adguard-tracking",
-                    "https://filters.adtidy.org/android/filters/3_optimized.txt"),
-            new FilterSource("adguard-annoyances",
-                    "https://filters.adtidy.org/android/filters/14_optimized.txt"),
-            new FilterSource("adguard-social",
-                    "https://filters.adtidy.org/android/filters/4_optimized.txt"),
-            // Fanboy / additional annoyance lists (Brave-like coverage)
-            new FilterSource("fanboy-annoyance",
-                    "https://secure.fanboy.co.nz/fanboy-annoyance.txt"),
-            new FilterSource("fanboy-cookiemonster",
-                    "https://secure.fanboy.co.nz/fanboy-cookiemonster.txt"),
-            // Peter Lowe + extra
+                    "https://ublockorigin.github.io/uAssetsCDN/filters/resource-abuse.txt"),
+            new FilterSource("ublock-link-shorteners",
+                    "https://ublockorigin.github.io/uAssetsCDN/filters/ubo-link-shorteners.txt"),
+            new FilterSource("ublock-ubol",
+                    "https://ublockorigin.github.io/uAssetsCDN/filters/ubol-filters.txt"),
+            // EasyList family.
+            new FilterSource("easylist", "https://easylist.to/easylist/easylist.txt"),
+            new FilterSource("easyprivacy", "https://easylist.to/easylist/easyprivacy.txt"),
+            new FilterSource("easylist-cookie", "https://easylist.to/easylist/easylist-cookie.txt"),
+            // Additional mobile-oriented and annoyance coverage.
+            new FilterSource("adguard-base", "https://filters.adtidy.org/android/filters/2_optimized.txt"),
+            new FilterSource("adguard-tracking", "https://filters.adtidy.org/android/filters/3_optimized.txt"),
+            new FilterSource("adguard-annoyances", "https://filters.adtidy.org/android/filters/14_optimized.txt"),
+            new FilterSource("adguard-social", "https://filters.adtidy.org/android/filters/4_optimized.txt"),
+            new FilterSource("fanboy-annoyance", "https://secure.fanboy.co.nz/fanboy-annoyance.txt"),
+            new FilterSource("fanboy-cookiemonster", "https://secure.fanboy.co.nz/fanboy-cookiemonster.txt"),
+            // Brave-maintained first-party, unbreak and platform rules.
+            new FilterSource("brave-unbreak",
+                    "https://raw.githubusercontent.com/brave/adblock-lists/master/brave-unbreak.txt"),
+            new FilterSource("brave-specific",
+                    "https://raw.githubusercontent.com/brave/adblock-lists/master/brave-lists/brave-specific.txt"),
+            new FilterSource("brave-android-specific",
+                    "https://raw.githubusercontent.com/brave/adblock-lists/master/brave-lists/brave-android-specific.txt"),
+            new FilterSource("brave-firstparty",
+                    "https://raw.githubusercontent.com/brave/adblock-lists/master/brave-lists/brave-firstparty.txt"),
+            new FilterSource("brave-firstparty-regional",
+                    "https://raw.githubusercontent.com/brave/adblock-lists/master/brave-lists/brave-firstparty-regional.txt"),
+            new FilterSource("brave-cookie-specific",
+                    "https://raw.githubusercontent.com/brave/adblock-lists/master/brave-lists/brave-cookie-specific.txt"),
+            new FilterSource("brave-sugarcoat",
+                    "https://raw.githubusercontent.com/brave/adblock-lists/master/brave-lists/brave-sugarcoat.txt"),
+            // Safety and a hosts-to-ABP converted community list.
+            new FilterSource("urlhaus",
+                    "https://malware-filter.gitlab.io/malware-filter/urlhaus-filter-agh-online.txt"),
             new FilterSource("peter-lowe",
                     "https://pgl.yoyo.org/adservers/serverlist.php?hostformat=adblockplus&showintro=0&mimetype=plaintext")
     };
 
     private static final String FALLBACK_FILTERS =
-            // Core Google / DoubleClick
+            // Core Google / DoubleClick.
             "||doubleclick.net^\n" +
             "||googlesyndication.com^\n" +
             "||googleadservices.com^\n" +
             "||adservice.google.com^\n" +
             "||pagead2.googlesyndication.com^\n" +
             "||tpc.googlesyndication.com^\n" +
-            // Major ad networks
+            "||googletagservices.com^\n" +
+            // Major ad networks.
             "||adnxs.com^\n" +
             "||taboola.com^\n" +
             "||outbrain.com^\n" +
@@ -122,7 +164,7 @@ public final class AdblockManager {
             "||moatads.com^\n" +
             "||doubleverify.com^\n" +
             "||adsafeprotected.com^\n" +
-            // Tracking / analytics commonly used for ads
+            // Tracking / analytics commonly used for ads.
             "||hotjar.com^\n" +
             "||fullstory.com^\n" +
             "||mouseflow.com^\n" +
@@ -130,7 +172,7 @@ public final class AdblockManager {
             "||segment.io^\n" +
             "||segment.com^\n" +
             "||app-measurement.com^\n" +
-            // Extra common ad / tracking domains
+            // Extra common ad / tracking domains.
             "||adsrvr.org^\n" +
             "||adform.net^\n" +
             "||eyeota.net^\n" +
@@ -141,14 +183,23 @@ public final class AdblockManager {
             "||33across.com^\n" +
             "||adroll.com^\n" +
             "||everesttech.net^\n" +
-            "||agkn.com^\n";
+            "||agkn.com^\n" +
+            // Useful offline cosmetic rules. Full lists add many more when online.
+            "www.youtube.com##.ytp-ad-module\n" +
+            "www.youtube.com##.ytp-ad-overlay-container\n" +
+            "www.youtube.com##.ytp-ad-text\n" +
+            "www.youtube.com##.ytp-ad-player-overlay\n" +
+            "www.youtube.com##ytd-promoted-sparkles-web-renderer\n" +
+            "www.youtube.com##ytd-display-ad-renderer\n";
 
     public interface ReadyListener {
         void onReady(boolean ready, String message);
     }
+
     public interface CosmeticListener {
         void onResult(CosmeticResources resources);
     }
+
     public interface UpdateListener {
         void onComplete(boolean success, String message);
     }
@@ -156,6 +207,7 @@ public final class AdblockManager {
     private static final class FilterSource {
         final String id;
         final String url;
+
         FilterSource(String id, String url) {
             this.id = id;
             this.url = url;
@@ -171,11 +223,14 @@ public final class AdblockManager {
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private final ReentrantReadWriteLock engineLock = new ReentrantReadWriteLock();
     private final AtomicLong blockedCount = new AtomicLong(0L);
+    private final AtomicLong sessionBlockedCount = new AtomicLong(0L);
     private final ConcurrentHashMap<String, BlockDecision> decisionCache = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, String> cosmeticCache = new ConcurrentHashMap<>();
 
     private volatile AdblockEngine engine;
     private volatile boolean ready = false;
     private volatile boolean updating = false;
+    private volatile boolean closed = false;
 
     public AdblockManager(Context context) {
         app = context.getApplicationContext();
@@ -186,8 +241,13 @@ public final class AdblockManager {
         blockedCount.set(preferences.getLong("total_blocked", 0L));
     }
 
-    public boolean isReady() { return ready; }
-    public boolean isUpdating() { return updating; }
+    public boolean isReady() {
+        return ready;
+    }
+
+    public boolean isUpdating() {
+        return updating;
+    }
 
     public int getFilterSourceCount() {
         int count = 0;
@@ -197,49 +257,111 @@ public final class AdblockManager {
         return count;
     }
 
-    public long getBlockedCount() { return blockedCount.get(); }
+    public long getBlockedCount() {
+        return blockedCount.get();
+    }
+
+    public long getSessionBlockedCount() {
+        return sessionBlockedCount.get();
+    }
+
+    public void resetSessionCounter() {
+        sessionBlockedCount.set(0L);
+    }
 
     public void onBlocked() {
         long count = blockedCount.incrementAndGet();
-        if (count % 100L == 0L) {
-            preferences.edit().putLong("total_blocked", count).apply();
-        }
+        sessionBlockedCount.incrementAndGet();
+        if (count % 100L == 0L) preferences.edit().putLong("total_blocked", count).apply();
     }
 
     public void flushCounters() {
         preferences.edit().putLong("total_blocked", blockedCount.get()).apply();
     }
 
+    public boolean isGloballyEnabled() {
+        return preferences.getBoolean(KEY_GLOBAL_PROTECTION, true);
+    }
+
+    public void setGloballyEnabled(boolean enabled) {
+        preferences.edit().putBoolean(KEY_GLOBAL_PROTECTION, enabled).apply();
+        decisionCache.clear();
+        cosmeticCache.clear();
+    }
+
+    /** Per-site Shield state, keyed by registrable-looking host string (host only). */
+    public boolean isProtectionEnabled(String pageUrl) {
+        if (!isGloballyEnabled()) return false;
+        String host = host(pageUrl);
+        return host.isEmpty() || preferences.getBoolean("site_" + host, true);
+    }
+
+    public void setProtectionEnabled(String pageUrl, boolean enabled) {
+        String host = host(pageUrl);
+        if (host.isEmpty()) return;
+        preferences.edit().putBoolean("site_" + host, enabled).apply();
+        decisionCache.clear();
+        cosmeticCache.clear();
+    }
+
+    public String getProtectionHost(String pageUrl) {
+        return host(pageUrl);
+    }
+
     public void initialize(ReadyListener listener) {
         worker.execute(() -> {
-            boolean loaded = restoreEngine();
-            if (loaded) notifyReady(listener, true, "Advanced ad blocking is ready");
-
-            String cachedEngineVersion = preferences.getString("engine_version", "");
-            boolean engineVersionChanged = !ENGINE_VERSION.equals(cachedEngineVersion);
-            long lastUpdate = preferences.getLong("filter_lists_updated", 0L);
-            boolean stale = System.currentTimeMillis() - lastUpdate > UPDATE_INTERVAL_MS;
-            if (!loaded || stale) {
-                // A new app build should fetch the latest quick-fix rules immediately,
-                // rather than rebuilding from a still-fresh but outdated cached list.
-                downloadFilterLists(!hasAnyFilterFiles() || engineVersionChanged);
-                boolean built = buildAndInstallEngine();
-                if (built) {
+            if (closed) return;
+            boolean restored = restoreEngine();
+            boolean available;
+            if (restored) {
+                available = true;
+                notifyReady(listener, true, "Advanced ad blocking is ready");
+            } else {
+                // Build from cached lists/fallback before doing any network I/O.
+                available = buildAndInstallEngine();
+                if (available) {
                     notifyReady(listener, true,
-                            "Advanced protection ready • " + getFilterSourceCount() + " filter lists");
-                } else if (!loaded) {
+                            "Built-in protection is ready • updating filter lists");
+                } else {
                     notifyReady(listener, false,
-                            "Advanced filter engine could not start; built-in fallback rules remain active");
+                            "Advanced filter engine could not start; browsing is still available");
                 }
             }
-            if (!loaded && engine == null) {
-                notifyReady(listener, false, "Advanced protection is unavailable");
+
+            String cachedVersion = preferences.getString("engine_version", "");
+            boolean versionChanged = !ENGINE_VERSION.equals(cachedVersion);
+            long lastUpdate = preferences.getLong("filter_lists_updated", 0L);
+            boolean stale = System.currentTimeMillis() - lastUpdate > UPDATE_INTERVAL_MS;
+            if (!available || stale || versionChanged) {
+                updating = true;
+                try {
+                    downloadFilterLists(!hasAnyFilterFiles() || versionChanged);
+                    boolean built = buildAndInstallEngine();
+                    if (built) {
+                        notifyReady(listener, true,
+                                "Advanced protection ready • " + getFilterSourceCount() + " filter lists");
+                    } else if (!available) {
+                        notifyReady(listener, false,
+                                "Using built-in rules; filter update is unavailable");
+                    }
+                } catch (Throwable error) {
+                    if (!available) {
+                        notifyReady(listener, false,
+                                "Using built-in rules; filter update is unavailable");
+                    }
+                } finally {
+                    updating = false;
+                }
             }
         });
     }
 
     public void refresh(UpdateListener listener) {
         worker.execute(() -> {
+            if (closed) {
+                postUpdate(listener, false, "Ad blocker is closed");
+                return;
+            }
             if (updating) {
                 postUpdate(listener, false, "A filter update is already running");
                 return;
@@ -260,11 +382,15 @@ public final class AdblockManager {
     }
 
     private void notifyReady(ReadyListener listener, boolean value, String message) {
-        if (listener != null) mainHandler.post(() -> listener.onReady(value, message));
+        if (listener != null && !closed) {
+            mainHandler.post(() -> listener.onReady(value, message));
+        }
     }
 
     private void postUpdate(UpdateListener listener, boolean value, String message) {
-        if (listener != null) mainHandler.post(() -> listener.onComplete(value, message));
+        if (listener != null && !closed) {
+            mainHandler.post(() -> listener.onComplete(value, message));
+        }
     }
 
     private boolean restoreEngine() {
@@ -278,10 +404,7 @@ public final class AdblockManager {
                 candidate.close();
                 return false;
             }
-            if (!candidate.loadResources(readResourcesJson())) {
-                candidate.close();
-                return false;
-            }
+            loadResources(candidate);
             installEngine(candidate);
             return true;
         } catch (Throwable error) {
@@ -309,19 +432,22 @@ public final class AdblockManager {
                 }
             }
 
-            // uBlock's +js(...) scriptlets and redirect resources are separate
-            // from the serialized filter engine and must be loaded each time.
-            candidate.loadResources(readResourcesJson());
+            // Scriptlets and redirect resources are separate from the serialized engine.
+            loadResources(candidate);
 
             File parent = engineFile.getParentFile();
             if (parent != null && !parent.exists() && !parent.mkdirs()) {
-                throw new IllegalStateException("Could not create adblock cache directory");
+                throw new IOException("Could not create adblock cache directory");
             }
-            candidate.serializeTo(engineFile);
-            preferences.edit()
-                    .putString("engine_version", ENGINE_VERSION)
-                    .putLong("engine_built_at", System.currentTimeMillis())
-                    .apply();
+            boolean serialized = candidate.serializeTo(engineFile);
+            if (serialized) {
+                preferences.edit()
+                        .putString("engine_version", ENGINE_VERSION)
+                        .putLong("engine_built_at", System.currentTimeMillis())
+                        .apply();
+            } else {
+                preferences.edit().remove("engine_version").apply();
+            }
 
             installEngine(candidate);
             candidate = null;
@@ -335,6 +461,15 @@ public final class AdblockManager {
         }
     }
 
+    private void loadResources(AdblockEngine target) {
+        try {
+            String resources = readResourcesJson();
+            if (resources != null && !resources.isEmpty()) target.loadResources(resources);
+        } catch (Throwable ignored) {
+            // Network and CSS filtering still work if scriptlet resources are unavailable.
+        }
+    }
+
     private void installEngine(AdblockEngine replacement) {
         engineLock.writeLock().lock();
         try {
@@ -342,6 +477,7 @@ public final class AdblockManager {
             engine = replacement;
             ready = true;
             decisionCache.clear();
+            cosmeticCache.clear();
             if (old != null && old != replacement) {
                 try { old.close(); } catch (Throwable ignored) { }
             }
@@ -365,6 +501,7 @@ public final class AdblockManager {
         int downloaded = 0;
 
         for (FilterSource source : FILTER_SOURCES) {
+            if (closed) break;
             File target = new File(filtersDirectory, source.id + ".txt");
             if (!force && target.isFile()
                     && System.currentTimeMillis() - target.lastModified() < UPDATE_INTERVAL_MS) continue;
@@ -376,16 +513,16 @@ public final class AdblockManager {
                 connection.setConnectTimeout(15000);
                 connection.setReadTimeout(30000);
                 connection.setInstanceFollowRedirects(true);
-                connection.setRequestProperty("User-Agent", "ShieldLite/1.1 Android adblock");
+                connection.setRequestProperty("User-Agent", "ShieldLite/1.2 Android adblock");
                 connection.setRequestProperty("Accept", "text/plain,*/*;q=0.8");
                 connection.setRequestProperty("Accept-Encoding", "identity");
                 connection.connect();
 
                 if (connection.getResponseCode() != HttpURLConnection.HTTP_OK) {
-                    throw new IllegalStateException("Filter source HTTP " + connection.getResponseCode());
+                    throw new IOException("Filter source HTTP " + connection.getResponseCode());
                 }
                 if (connection.getContentLengthLong() > MAX_FILTER_FILE_BYTES) {
-                    throw new IllegalStateException("Filter source exceeds size limit");
+                    throw new IOException("Filter source exceeds size limit");
                 }
 
                 try (InputStream input = new BufferedInputStream(connection.getInputStream());
@@ -396,19 +533,19 @@ public final class AdblockManager {
                     while ((n = input.read(buffer)) != -1) {
                         total += n;
                         if (total > MAX_FILTER_FILE_BYTES) {
-                            throw new IllegalStateException("Filter source exceeds size limit");
+                            throw new IOException("Filter source exceeds size limit");
                         }
                         output.write(buffer, 0, n);
                     }
                     output.flush();
                 }
 
-                if (temporary.length() == 0L) throw new IllegalStateException("Empty filter source");
+                if (temporary.length() == 0L) throw new IOException("Empty filter source");
                 if (target.exists() && !target.delete()) {
-                    throw new IllegalStateException("Could not replace cached filter");
+                    throw new IOException("Could not replace cached filter");
                 }
                 if (!temporary.renameTo(target)) {
-                    throw new IllegalStateException("Could not save filter source");
+                    throw new IOException("Could not save filter source");
                 }
                 target.setLastModified(System.currentTimeMillis());
                 downloaded++;
@@ -460,12 +597,22 @@ public final class AdblockManager {
                 }
             }
             return result.toString();
+        } catch (IOException missingAsset) {
+            return null;
         }
     }
 
+    /**
+     * Returns null for an allowed request. A matched request is handled by the
+     * WebView client, which turns this decision into a response or rewrite.
+     */
     public BlockDecision checkNetworkRequest(String url, String sourceUrl, String requestType) {
-        if (!ready || engine == null) return null;
-        String key = requestType + '\n' + sourceUrl + '\n' + url;
+        if (closed || !ready || engine == null || !isGloballyEnabled()) return null;
+        if (sourceUrl != null && !sourceUrl.isEmpty() && !isProtectionEnabled(sourceUrl)) return null;
+
+        String type = requestType == null ? "other" : requestType;
+        String source = sourceUrl == null ? "" : sourceUrl;
+        String key = type + '\n' + source + '\n' + url;
         BlockDecision cached = decisionCache.get(key);
         if (cached != null) return cached;
 
@@ -474,7 +621,7 @@ public final class AdblockManager {
         try {
             AdblockEngine current = engine;
             if (current == null) return null;
-            result = current.checkNetworkRequest(url, sourceUrl, requestType);
+            result = current.checkNetworkRequest(url, source, type);
         } catch (Throwable error) {
             return null;
         } finally {
@@ -488,20 +635,64 @@ public final class AdblockManager {
         return result;
     }
 
+    /** Synchronous variant used by the document-start JavaScript bridge. */
+    public CosmeticResources getCosmeticResourcesSync(String pageUrl) {
+        if (pageUrl == null) pageUrl = "";
+        if (closed || !ready || engine == null || !isProtectionEnabled(pageUrl)) return null;
+        CosmeticResources result;
+        engineLock.readLock().lock();
+        try {
+            AdblockEngine current = engine;
+            if (current == null) return null;
+            result = current.cosmeticResources(pageUrl);
+        } catch (Throwable ignored) {
+            result = null;
+        } finally {
+            engineLock.readLock().unlock();
+        }
+        return result;
+    }
+
+    /** JSON consumed by the tiny document-start script injected into each frame. */
+    public String getCosmeticResourcesJson(String pageUrl) {
+        if (pageUrl == null) pageUrl = "";
+        if (closed || !ready || engine == null || !isProtectionEnabled(pageUrl)) return "";
+        String cached = cosmeticCache.get(pageUrl);
+        if (cached != null) return cached.isEmpty() ? "" : cached;
+
+        CosmeticResources result;
+        engineLock.readLock().lock();
+        try {
+            AdblockEngine current = engine;
+            if (current == null) return "";
+            result = current.cosmeticResources(pageUrl);
+        } catch (Throwable ignored) {
+            result = null;
+        } finally {
+            engineLock.readLock().unlock();
+        }
+
+        String json = "";
+        if (result != null) {
+            try {
+                JSONObject object = new JSONObject();
+                object.put("css", result.css() == null ? "" : result.css());
+                object.put("js", result.getJs() == null ? "" : result.getJs());
+                json = object.toString();
+            } catch (Throwable ignored) {
+                json = "";
+            }
+        }
+        if (cosmeticCache.size() < 512) cosmeticCache.put(pageUrl, json);
+        return json;
+    }
+
     public void getCosmeticResources(String pageUrl, CosmeticListener listener) {
         cosmeticWorker.execute(() -> {
-            CosmeticResources result = null;
-            engineLock.readLock().lock();
-            try {
-                AdblockEngine current = engine;
-                if (ready && current != null) result = current.cosmeticResources(pageUrl);
-            } catch (Throwable ignored) {
-                result = null;
-            } finally {
-                engineLock.readLock().unlock();
+            CosmeticResources result = getCosmeticResourcesSync(pageUrl);
+            if (listener != null && !closed) {
+                mainHandler.post(() -> listener.onResult(result));
             }
-            CosmeticResources finalResult = result;
-            mainHandler.post(() -> listener.onResult(finalResult));
         });
     }
 
@@ -511,7 +702,8 @@ public final class AdblockManager {
         String scriptlets = resources.getJs();
         if ((css == null || css.isEmpty()) && (scriptlets == null || scriptlets.isEmpty())) return "";
 
-        StringBuilder script = new StringBuilder(256 + css.length() + scriptlets.length());
+        StringBuilder script = new StringBuilder(256 + (css == null ? 0 : css.length())
+                + (scriptlets == null ? 0 : scriptlets.length()));
         script.append("(function(){'use strict';");
         if (css != null && !css.isEmpty()) {
             script.append("var css=").append(JSONObject.quote(css)).append(';');
@@ -532,7 +724,18 @@ public final class AdblockManager {
         return script.toString();
     }
 
+    private static String host(String url) {
+        if (url == null || url.isEmpty()) return "";
+        try {
+            String value = Uri.parse(url).getHost();
+            return value == null ? "" : value.toLowerCase(java.util.Locale.ROOT);
+        } catch (Throwable ignored) {
+            return "";
+        }
+    }
+
     public void close() {
+        closed = true;
         worker.shutdownNow();
         cosmeticWorker.shutdownNow();
         engineLock.writeLock().lock();
@@ -543,6 +746,7 @@ public final class AdblockManager {
             }
             ready = false;
             decisionCache.clear();
+            cosmeticCache.clear();
         } finally {
             engineLock.writeLock().unlock();
         }

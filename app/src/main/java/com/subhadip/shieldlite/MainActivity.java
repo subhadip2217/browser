@@ -576,7 +576,8 @@ public final class MainActivity extends Activity {
     }
 
     private boolean canInstallPackages() {
-        return Build.VERSION.SDK_INT < Build.VERSION_CODES.O || Settings.canRequestPackageInstalls();
+        return Build.VERSION.SDK_INT < Build.VERSION_CODES.O
+                || getPackageManager().canRequestPackageInstalls();
     }
 
     private void checkForAppUpdate() {
@@ -752,8 +753,7 @@ public final class MainActivity extends Activity {
             int statusIndex = cursor.getColumnIndex(DownloadManager.COLUMN_STATUS);
             if (statusIndex < 0) return;
             int status = cursor.getInt(statusIndex);
-            if (status == DownloadManager.STATUS_FAILED
-                    || status == DownloadManager.STATUS_CANCELED) {
+            if (status == DownloadManager.STATUS_FAILED) {
                 showToast("The update download failed; try again or use the release page");
                 clearPendingUpdate();
             } else if (status == DownloadManager.STATUS_SUCCESSFUL) {

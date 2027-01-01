@@ -40,6 +40,7 @@ import android.widget.ProgressBar;
 import android.widget.Spinner;
 import android.widget.Toast;
 
+import androidx.core.view.WindowCompat;
 import androidx.webkit.WebSettingsCompat;
 import androidx.webkit.WebViewCompat;
 import androidx.webkit.WebViewFeature;
@@ -137,9 +138,9 @@ public final class MainActivity extends Activity {
     private static final class Tab {
         final WebView webView;
         final boolean privateTab;
-        String title = "New tab";
-        String url = "";
-        String pageUrl = "";
+        volatile String title = "New tab";
+        volatile String url = "";
+        volatile String pageUrl = "";
         String pendingUrl;
 
         Tab(WebView webView, boolean privateTab) {
@@ -151,6 +152,7 @@ public final class MainActivity extends Activity {
     @Override
     protected void onCreate(android.os.Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        WindowCompat.setDecorFitsSystemWindows(getWindow(), true);
         data = new BrowserData(this);
         adblock = new AdblockManager(this);
         buildUi();
@@ -159,6 +161,10 @@ public final class MainActivity extends Activity {
 
         String initialUrl = getIntent() != null && getIntent().getDataString() != null
                 ? getIntent().getDataString() : HOME_URL;
+        if (!BrowserData.isWebUrl(initialUrl)) {
+            openExternal(initialUrl);
+            initialUrl = HOME_URL;
+        }
         Tab first = addTab(false, null, true);
         if (first != null) loadTabUrl(first, initialUrl);
 
@@ -331,7 +337,7 @@ public final class MainActivity extends Activity {
         settings.setUseWideViewPort(true);
         settings.setLoadWithOverviewMode(true);
         settings.setAllowFileAccess(false);
-        settings.setAllowContentAccess(false);
+        settings.setAllowContentAccess(true);
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         settings.setMediaPlaybackRequiresUserGesture(false);
         settings.setSupportMultipleWindows(true);
@@ -497,6 +503,8 @@ public final class MainActivity extends Activity {
         navigationBar.setBackgroundColor(background);
         addressBar.setTextColor(foreground);
         addressBar.setHintTextColor(dark ? Color.rgb(160, 170, 190) : Color.GRAY);
+        addressBar.setBackgroundColor(dark ? Color.rgb(24, 32, 48) : Color.WHITE);
+        addressBar.setPadding(dp(8), dp(4), dp(8), dp(4));
         for (Button button : new Button[]{backButton, forwardButton, reloadButton,
                 homeButton, tabsButton, shieldButton, menuButton}) {
             if (button != null) button.setTextColor(foreground);
@@ -948,7 +956,7 @@ public final class MainActivity extends Activity {
 
             if (!adblock.isProtectionEnabled(source)) return null;
             String accept = header(headers, "Accept");
-            String type = RequestTypeMapper.INSTANCE.from(request.getUrl(), accept);
+            String type = requestType(request, headers, accept);
             if (request.isForMainFrame()) type = "document";
             BlockDecision decision = adblock.checkNetworkRequest(url, source, type);
             if (decision == null) return null;
@@ -985,6 +993,36 @@ public final class MainActivity extends Activity {
             // Fail open for an unusual WebView request rather than breaking browsing.
             return null;
         }
+    }
+
+    private static String requestType(WebResourceRequest request, Map<String, String> headers,
+                                      String accept) {
+        String destination = header(headers, "Sec-Fetch-Dest");
+        if (destination != null) {
+            switch (destination.toLowerCase(java.util.Locale.ROOT)) {
+                case "script": return "script";
+                case "image": return "image";
+                case "style": return "stylesheet";
+                case "font": return "font";
+                case "video":
+                case "audio": return "media";
+                case "document": return "document";
+                case "iframe": return "subdocument";
+                case "empty": {
+                    String requestedWith = header(headers, "X-Requested-With");
+                    String mode = header(headers, "Sec-Fetch-Mode");
+                    if ("XMLHttpRequest".equalsIgnoreCase(requestedWith)
+                            || "cors".equalsIgnoreCase(mode)) return "xmlhttprequest";
+                    break;
+                }
+                default:
+                    break;
+            }
+        }
+        if ("XMLHttpRequest".equalsIgnoreCase(header(headers, "X-Requested-With"))) {
+            return "xmlhttprequest";
+        }
+        return RequestTypeMapper.INSTANCE.from(request.getUrl(), accept);
     }
 
     private static String header(Map<String, String> headers, String name) {

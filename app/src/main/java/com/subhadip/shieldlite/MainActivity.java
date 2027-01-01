@@ -120,6 +120,8 @@ public final class MainActivity extends Activity {
     private Tab activeTab;
     private boolean addressFocused;
     private boolean engineInitializationComplete;
+    private boolean engineWasReady;
+    private boolean loadedWithoutProtection;
     private boolean destroying;
     private volatile String lastPageUrl = "";
     private String findQuery = "";
@@ -162,8 +164,18 @@ public final class MainActivity extends Activity {
 
         adblock.initialize((ready, message) -> {
             if (destroying) return;
+            boolean becameReady = ready && !engineWasReady;
+            engineWasReady = ready;
             engineInitializationComplete = true;
             loadPendingTabs();
+            boolean fullFilterSetReady = ready && message != null
+                    && message.startsWith("Advanced protection ready");
+            if ((becameReady && loadedWithoutProtection || fullFilterSetReady)
+                    && activeTab != null && BrowserData.isWebUrl(activeTab.url)
+                    && activeTab.webView.getUrl() != null) {
+                loadedWithoutProtection = false;
+                activeTab.webView.reload();
+            }
             updateShieldButton();
             updateNavigationState();
             if (!ready) showToast(message);
@@ -322,6 +334,8 @@ public final class MainActivity extends Activity {
         settings.setAllowContentAccess(false);
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         settings.setMediaPlaybackRequiresUserGesture(false);
+        settings.setSupportMultipleWindows(true);
+        settings.setJavaScriptCanOpenWindowsAutomatically(false);
         settings.setCacheMode(WebSettings.LOAD_DEFAULT);
         try {
             if (WebViewFeature.isFeatureSupported(WebViewFeature.SAFE_BROWSING_ENABLE)) {
@@ -330,10 +344,7 @@ public final class MainActivity extends Activity {
         } catch (Throwable ignored) {
             // Safe Browsing is enabled by the WebView provider when supported.
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            settings.setForceDark(data.isDarkMode()
-                    ? WebSettings.FORCE_DARK_ON : WebSettings.FORCE_DARK_OFF);
-        }
+        applyWebTheme(webView);
 
         webView.setWebChromeClient(new BrowserChromeClient());
         webView.setWebViewClient(new BrowserWebViewClient());
@@ -406,6 +417,7 @@ public final class MainActivity extends Activity {
             return;
         }
         tab.pendingUrl = null;
+        if (!adblock.isReady()) loadedWithoutProtection = true;
         try {
             tab.webView.loadUrl(value);
         } catch (Throwable error) {
@@ -418,6 +430,7 @@ public final class MainActivity extends Activity {
             if (tab.pendingUrl == null) continue;
             String url = tab.pendingUrl;
             tab.pendingUrl = null;
+            if (!adblock.isReady()) loadedWithoutProtection = true;
             try {
                 tab.webView.loadUrl(url);
             } catch (Throwable ignored) {
@@ -488,13 +501,25 @@ public final class MainActivity extends Activity {
                 homeButton, tabsButton, shieldButton, menuButton}) {
             if (button != null) button.setTextColor(foreground);
         }
-        for (Tab tab : tabs) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                tab.webView.getSettings().setForceDark(dark
-                        ? WebSettings.FORCE_DARK_ON : WebSettings.FORCE_DARK_OFF);
-            }
-        }
+        for (Tab tab : tabs) applyWebTheme(tab.webView);
         updateShieldButton();
+    }
+
+    private void applyWebTheme(WebView webView) {
+        if (webView == null || data == null) return;
+        boolean dark = data.isDarkMode();
+        try {
+            if (WebViewFeature.isFeatureSupported(WebViewFeature.FORCE_DARK)) {
+                WebSettingsCompat.setForceDark(webView.getSettings(), dark
+                        ? WebSettingsCompat.FORCE_DARK_ON : WebSettingsCompat.FORCE_DARK_OFF);
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
+                    && WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) {
+                WebSettingsCompat.setAlgorithmicDarkeningAllowed(webView.getSettings(), dark);
+            }
+        } catch (Throwable ignored) {
+            // The native dark app theme still applies if a provider lacks dark mode.
+        }
     }
 
     private void showMenu() {
@@ -774,6 +799,9 @@ public final class MainActivity extends Activity {
             adblock.refresh((success, message) -> {
                 update.setEnabled(true);
                 showToast(message);
+                if (success && activeTab != null && BrowserData.isWebUrl(activeTab.url)) {
+                    activeTab.webView.reload();
+                }
                 updateShieldButton();
             });
         });
@@ -799,6 +827,9 @@ public final class MainActivity extends Activity {
         showToast("Updating filter lists…");
         adblock.refresh((success, message) -> {
             showToast(message);
+            if (success && activeTab != null && BrowserData.isWebUrl(activeTab.url)) {
+                activeTab.webView.reload();
+            }
             updateShieldButton();
         });
     }
@@ -1301,15 +1332,6 @@ public final class MainActivity extends Activity {
             if (request.isForMainFrame()) {
                 showToast("Could not load page: " + error.getDescription());
             }
-        }
-
-        @Override
-        @Deprecated
-        public void onReceivedError(WebView view, int errorCode, String description,
-                                    String failingUrl) {
-            super.onReceivedError(view, errorCode, description, failingUrl);
-            Tab tab = tabFor(view);
-            if (tab != null && tab == activeTab) showToast("Could not load page: " + description);
         }
 
         @Override

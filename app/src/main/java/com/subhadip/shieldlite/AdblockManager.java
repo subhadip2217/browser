@@ -22,8 +22,6 @@ import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
-import java.util.Collections;
-import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -38,7 +36,7 @@ import java.util.concurrent.locks.ReentrantReadWriteLock;
  * built-in list is installed immediately when no cached engine exists.
  */
 public final class AdblockManager {
-    private static final String ENGINE_VERSION = "adblock-rust-0.13-wrapper-0.1.3-brave-level2";
+    private static final String ENGINE_VERSION = "adblock-rust-0.13-wrapper-0.1.3-brave-level3";
     private static final long UPDATE_INTERVAL_MS = 24L * 60L * 60L * 1000L;
     private static final int MAX_FILTER_FILE_BYTES = 20 * 1024 * 1024;
     private static final int MAX_TOTAL_FILTER_CHARS = 80 * 1024 * 1024;
@@ -311,6 +309,11 @@ public final class AdblockManager {
     public void initialize(ReadyListener listener) {
         worker.execute(() -> {
             if (closed) return;
+            // Capture these before buildAndInstallEngine() updates the version preference.
+            String cachedVersion = preferences.getString("engine_version", "");
+            boolean versionChanged = !ENGINE_VERSION.equals(cachedVersion);
+            long lastUpdate = preferences.getLong("filter_lists_updated", 0L);
+            boolean stale = System.currentTimeMillis() - lastUpdate > UPDATE_INTERVAL_MS;
             boolean restored = restoreEngine();
             boolean available;
             if (restored) {
@@ -328,11 +331,7 @@ public final class AdblockManager {
                 }
             }
 
-            String cachedVersion = preferences.getString("engine_version", "");
-            boolean versionChanged = !ENGINE_VERSION.equals(cachedVersion);
-            long lastUpdate = preferences.getLong("filter_lists_updated", 0L);
-            boolean stale = System.currentTimeMillis() - lastUpdate > UPDATE_INTERVAL_MS;
-            if (!available || stale || versionChanged) {
+            if (!restored || !available || stale || versionChanged) {
                 updating = true;
                 try {
                     downloadFilterLists(!hasAnyFilterFiles() || versionChanged);
@@ -357,6 +356,10 @@ public final class AdblockManager {
     }
 
     public void refresh(UpdateListener listener) {
+        if (updating) {
+            postUpdate(listener, false, "A filter update is already running");
+            return;
+        }
         worker.execute(() -> {
             if (closed) {
                 postUpdate(listener, false, "Ad blocker is closed");

@@ -6,4 +6,4 @@
 -keepclassmembers class com.subhadip.shieldlite.MainActivity$ShieldLiteBridge {
     @android.webkit.JavascriptInterface <methods>;
 }
--keepattributes JavascriptInterface,Signature,InnerClasses,EnclosingMethod
+-keepattributes JavascriptInterface,Signature,InnerClasses,EnclosingMethod,RuntimeVisibleAnnotations,RuntimeInvisibleAnnotations,AnnotationDefault

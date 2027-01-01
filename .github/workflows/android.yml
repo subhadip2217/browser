@@ -55,6 +55,8 @@ jobs:
         run: |
           test -s app/build/outputs/apk/debug/app-debug.apk
           ls -lh app/build/outputs/apk/debug/app-debug.apk
+          unzip -l app/build/outputs/apk/debug/app-debug.apk | grep -q 'lib/arm64-v8a/libadblock_ffi.so' || { echo '::error::Missing ARM64 adblock native library'; exit 1; }
+          unzip -l app/build/outputs/apk/debug/app-debug.apk | grep -q 'assets/adblock/resources.json' || { echo '::error::Missing adblock scriptlet resources'; exit 1; }
           "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging app/build/outputs/apk/debug/app-debug.apk | head -n 5
       - name: Rename APK
         run: cp app/build/outputs/apk/debug/app-debug.apk "app/build/outputs/apk/debug/ShieldLite-v1.2-$BUILD_NUMBER.apk"

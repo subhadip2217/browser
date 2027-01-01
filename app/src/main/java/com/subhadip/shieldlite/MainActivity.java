@@ -40,6 +40,7 @@ import android.widget.ProgressBar;
 import android.widget.Spinner;
 import android.widget.Toast;
 
+import androidx.webkit.WebSettingsCompat;
 import androidx.webkit.WebViewCompat;
 import androidx.webkit.WebViewFeature;
 
@@ -153,11 +154,6 @@ public final class MainActivity extends Activity {
         buildUi();
         applyTheme();
         setupServiceWorker();
-        try {
-            WebViewCompat.setSafeBrowsingEnabled(this, true);
-        } catch (Throwable ignored) {
-            // Safe Browsing is a WebView-provider feature, not a app requirement.
-        }
 
         String initialUrl = getIntent() != null && getIntent().getDataString() != null
                 ? getIntent().getDataString() : HOME_URL;
@@ -327,6 +323,13 @@ public final class MainActivity extends Activity {
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         settings.setMediaPlaybackRequiresUserGesture(false);
         settings.setCacheMode(WebSettings.LOAD_DEFAULT);
+        try {
+            if (WebViewFeature.isFeatureSupported(WebViewFeature.SAFE_BROWSING_ENABLE)) {
+                WebSettingsCompat.setSafeBrowsingEnabled(settings, true);
+            }
+        } catch (Throwable ignored) {
+            // Safe Browsing is enabled by the WebView provider when supported.
+        }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             settings.setForceDark(data.isDarkMode()
                     ? WebSettings.FORCE_DARK_ON : WebSettings.FORCE_DARK_OFF);
@@ -922,22 +925,22 @@ public final class MainActivity extends Activity {
 
             String rewritten = decision.getRewrittenUrl();
             if (rewritten != null && !rewritten.isEmpty() && !rewritten.equals(url)) {
-                WebResourceResponse response = fetchRewrittenRequest(request, rewritten);
-                if (response != null) return response;
+                WebResourceResponse rewriteResponse = fetchRewrittenRequest(request, rewritten);
+                if (rewriteResponse != null) return rewriteResponse;
             }
 
             String redirect = decision.getRedirect();
             if (redirect != null && !redirect.isEmpty()) {
-                WebResourceResponse response = responseFromDataUrl(redirect);
-                if (response != null) {
+                WebResourceResponse dataResponse = responseFromDataUrl(redirect);
+                if (dataResponse != null) {
                     if (decision.getMatched()) adblock.onBlocked();
-                    return response;
+                    return dataResponse;
                 }
                 if (BrowserData.isWebUrl(redirect)) {
-                    WebResourceResponse response = fetchRewrittenRequest(request, redirect);
-                    if (response != null) {
+                    WebResourceResponse redirectResponse = fetchRewrittenRequest(request, redirect);
+                    if (redirectResponse != null) {
                         if (decision.getMatched()) adblock.onBlocked();
-                        return response;
+                        return redirectResponse;
                     }
                 }
             }

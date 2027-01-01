@@ -10,7 +10,9 @@ The app uses the `adblock-rust` engine through `io.github.mlm-games:adblock:0.1.
 - **EasyList family**: EasyList, EasyPrivacy, and EasyList Cookie
 - **AdGuard**: mobile-optimized Base, Tracking, Annoyances, and Social lists
 - **Fanboy**: Annoyance and Cookie Monster lists
-- **Brave-maintained lists**: unbreak, specific, Android-specific, first-party, regional first-party, cookie, and sugarcoat rules
+- **Brave-maintained lists**: unbreak, specific, social, Android-specific, first-party, regional first-party, first-party/CNAME-derived, cookie, and sugarcoat rules
+- **Additional blocking lists**: uBlock annoyances and Fanboy mobile-notification rules
+- **Site-specific fallback rules**: Brave/uBlock YouTube ad slots and Spotify ad elements/endpoints; normal Spotify playback streams are not blocked
 - **Safety/community lists**: URLhaus and Peter Lowe's converted adserver list
 
 A small built-in network and cosmetic fallback is installed immediately when no cached engine exists. Cached filters and a serialized engine are reused on later launches. Lists are refreshed in the background about once per day, and **Shield → Update filters** / **Settings → Update filter lists** starts an immediate update. A failed update keeps the previous engine active.

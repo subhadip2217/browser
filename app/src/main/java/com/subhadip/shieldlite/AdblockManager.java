@@ -36,7 +36,7 @@ import java.util.concurrent.locks.ReentrantReadWriteLock;
  * built-in list is installed immediately when no cached engine exists.
  */
 public final class AdblockManager {
-    private static final String ENGINE_VERSION = "adblock-rust-0.13-wrapper-0.1.3-brave-level3";
+    private static final String ENGINE_VERSION = "adblock-rust-0.13-wrapper-0.1.3-brave-level4";
     private static final long UPDATE_INTERVAL_MS = 24L * 60L * 60L * 1000L;
     private static final int MAX_FILTER_FILE_BYTES = 20 * 1024 * 1024;
     private static final int MAX_TOTAL_FILTER_CHARS = 80 * 1024 * 1024;
@@ -82,6 +82,8 @@ public final class AdblockManager {
                     "https://ublockorigin.github.io/uAssetsCDN/filters/annoyances.txt"),
             new FilterSource("ublock-annoyances-cookies",
                     "https://ublockorigin.github.io/uAssetsCDN/filters/annoyances-cookies.txt"),
+            new FilterSource("ublock-annoyances-others",
+                    "https://ublockorigin.github.io/uAssetsCDN/filters/annoyances-others.txt"),
             new FilterSource("ublock-badware",
                     "https://ublockorigin.github.io/uAssetsCDN/filters/badware.txt"),
             new FilterSource("ublock-resource-abuse",
@@ -101,11 +103,17 @@ public final class AdblockManager {
             new FilterSource("adguard-social", "https://filters.adtidy.org/android/filters/4_optimized.txt"),
             new FilterSource("fanboy-annoyance", "https://secure.fanboy.co.nz/fanboy-annoyance.txt"),
             new FilterSource("fanboy-cookiemonster", "https://secure.fanboy.co.nz/fanboy-cookiemonster.txt"),
+            new FilterSource("fanboy-mobile-notifications",
+                    "https://secure.fanboy.co.nz/fanboy-mobile-notifications.txt"),
             // Brave-maintained first-party, unbreak and platform rules.
             new FilterSource("brave-unbreak",
                     "https://raw.githubusercontent.com/brave/adblock-lists/master/brave-unbreak.txt"),
             new FilterSource("brave-specific",
                     "https://raw.githubusercontent.com/brave/adblock-lists/master/brave-lists/brave-specific.txt"),
+            new FilterSource("brave-social",
+                    "https://raw.githubusercontent.com/brave/adblock-lists/master/brave-lists/brave-social.txt"),
+            new FilterSource("brave-firstparty-cname",
+                    "https://raw.githubusercontent.com/brave/adblock-lists/master/brave-lists/brave-firstparty-cname.txt"),
             new FilterSource("brave-android-specific",
                     "https://raw.githubusercontent.com/brave/adblock-lists/master/brave-lists/brave-android-specific.txt"),
             new FilterSource("brave-firstparty",
@@ -188,7 +196,17 @@ public final class AdblockManager {
             "www.youtube.com##.ytp-ad-text\n" +
             "www.youtube.com##.ytp-ad-player-overlay\n" +
             "www.youtube.com##ytd-promoted-sparkles-web-renderer\n" +
-            "www.youtube.com##ytd-display-ad-renderer\n";
+            "www.youtube.com##ytd-display-ad-renderer\n" +
+            // Additional Brave/uBlock rules for first-party and site-specific ads.
+            "youtube.com##.masthead-ad-control,.ad-div,.pyv-afc-ads-container\n" +
+            "youtube.com###promotion-shelf\n" +
+            "youtube.com##ytd-video-masthead-ad-advertiser-info-renderer,ytm-promoted-sparkles-web-renderer\n" +
+            "||googlevideo.com/initplayback?source=youtube&*c=TVHTML5&*oad=$xhr,domain=youtube.com\n" +
+            "||wl.spotify.com^$image,script\n" +
+            "||spotify.com/ads/\n" +
+            "open.spotify.com###leaderboard-ad-element\n" +
+            "open.spotify.com##.ads-container\n" +
+            "open.spotify.com##[href^=\"https://adclick.g.doubleclick.net/\"]\n";
 
     public interface ReadyListener {
         void onReady(boolean ready, String message);

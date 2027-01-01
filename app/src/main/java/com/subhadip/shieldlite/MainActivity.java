@@ -621,8 +621,19 @@ public final class MainActivity extends Activity {
         root.setBackgroundColor(background);
         getWindow().setStatusBarColor(background);
         getWindow().setNavigationBarColor(background);
-        WindowCompat.getInsetsController(getWindow()).setAppearanceLightStatusBars(!dark);
-        WindowCompat.getInsetsController(getWindow()).setAppearanceLightNavigationBars(!dark);
+        int systemUiVisibility = getWindow().getDecorView().getSystemUiVisibility();
+        if (!dark) {
+            systemUiVisibility |= View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                systemUiVisibility |= View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+            }
+        } else {
+            systemUiVisibility &= ~View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                systemUiVisibility &= ~View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+            }
+        }
+        getWindow().getDecorView().setSystemUiVisibility(systemUiVisibility);
         if (headerBar != null) {
             headerBar.setBackgroundColor(dark ? Color.rgb(15, 23, 42) : Color.rgb(229, 244, 237));
         }

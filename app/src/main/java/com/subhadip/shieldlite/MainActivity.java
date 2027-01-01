@@ -10,7 +10,6 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.graphics.Color;
-import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Build;
@@ -20,7 +19,6 @@ import android.os.Looper;
 import android.os.Message;
 import android.provider.Settings;
 import android.text.InputType;
-import android.text.TextUtils;
 import android.view.KeyEvent;
 import android.view.View;
 import android.view.ViewGroup;
@@ -45,7 +43,6 @@ import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ProgressBar;
 import android.widget.Spinner;
-import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.core.content.ContextCompat;
@@ -118,23 +115,21 @@ public final class MainActivity extends Activity {
     private BrowserData data;
     private AdblockManager adblock;
     private LinearLayout root;
-    private LinearLayout headerBar;
     private LinearLayout topBar;
     private LinearLayout navigationBar;
     private FrameLayout webContainer;
-    private TextView appTitle;
-    private TextView statusText;
     private EditText addressBar;
     private ProgressBar progressBar;
     private Button backButton;
     private Button forwardButton;
     private Button reloadButton;
-    private Button homeButton;
+    private Button addressButton;
     private Button tabsButton;
     private Button shieldButton;
     private Button menuButton;
     private Tab activeTab;
     private boolean addressFocused;
+    private boolean topBarVisible = true;
     private boolean engineInitializationComplete;
     private boolean engineWasReady;
     private boolean loadedWithoutProtection;
@@ -239,26 +234,7 @@ public final class MainActivity extends Activity {
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(Color.rgb(11, 16, 32));
 
-        headerBar = new LinearLayout(this);
-        headerBar.setOrientation(LinearLayout.HORIZONTAL);
-        headerBar.setGravity(android.view.Gravity.CENTER_VERTICAL);
-        headerBar.setPadding(dp(16), dp(6), dp(8), dp(6));
-
-        appTitle = new TextView(this);
-        appTitle.setText("ShieldLite");
-        appTitle.setTextSize(20);
-        appTitle.setTypeface(Typeface.DEFAULT_BOLD);
-        appTitle.setContentDescription("ShieldLite");
-        headerBar.addView(appTitle, new LinearLayout.LayoutParams(0,
-                LinearLayout.LayoutParams.WRAP_CONTENT, 1.0f));
-
-        menuButton = makeButton("Menu", "Open browser menu");
-        menuButton.setOnClickListener(view -> showMenu());
-        headerBar.addView(menuButton, new LinearLayout.LayoutParams(dp(76),
-                LinearLayout.LayoutParams.WRAP_CONTENT));
-        root.addView(headerBar, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-
+        // Chrome-style address bar. It collapses while the page is scrolled down.
         topBar = new LinearLayout(this);
         topBar.setOrientation(LinearLayout.HORIZONTAL);
         topBar.setGravity(android.view.Gravity.CENTER_VERTICAL);
@@ -275,7 +251,10 @@ public final class MainActivity extends Activity {
         addressBar.setContentDescription("Search or enter address");
         addressBar.setOnFocusChangeListener((view, focused) -> {
             addressFocused = focused;
-            if (focused) addressBar.selectAll();
+            if (focused) {
+                setTopBarVisible(true);
+                addressBar.selectAll();
+            }
         });
         addressBar.setOnEditorActionListener((view, actionId, event) -> {
             boolean enter = event != null && event.getKeyCode() == KeyEvent.KEYCODE_ENTER
@@ -286,57 +265,13 @@ public final class MainActivity extends Activity {
             }
             return false;
         });
-        topBar.addView(addressBar, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(48)));
-        root.addView(topBar, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-
-        navigationBar = new LinearLayout(this);
-        navigationBar.setOrientation(LinearLayout.VERTICAL);
-        navigationBar.setPadding(dp(4), 0, dp(4), dp(4));
-
-        LinearLayout primaryRow = newNavigationRow();
-        backButton = makeButton("Back", "Back");
-        backButton.setOnClickListener(view -> goBack());
-        primaryRow.addView(backButton, navParams());
-
-        forwardButton = makeButton("Forward", "Forward");
-        forwardButton.setOnClickListener(view -> goForward());
-        primaryRow.addView(forwardButton, navParams());
-
-        reloadButton = makeButton("Reload", "Reload");
-        reloadButton.setOnClickListener(view -> reloadOrStop());
-        primaryRow.addView(reloadButton, navParams());
-        navigationBar.addView(primaryRow, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-
-        LinearLayout secondaryRow = newNavigationRow();
-        homeButton = makeButton("Home", "Home");
-        homeButton.setOnClickListener(view -> {
-            if (activeTab != null) loadTabUrl(activeTab, HOME_URL);
-        });
-        secondaryRow.addView(homeButton, navParams());
-
-        tabsButton = makeButton("Tabs 1", "Tabs");
-        tabsButton.setOnClickListener(view -> showTabs());
-        secondaryRow.addView(tabsButton, navParams());
+        topBar.addView(addressBar, new LinearLayout.LayoutParams(0, dp(48), 1.0f));
 
         shieldButton = makeButton("Shield On", "Shield settings");
+        shieldButton.setTextSize(12);
         shieldButton.setOnClickListener(view -> showShield());
-        secondaryRow.addView(shieldButton, navParams());
-        navigationBar.addView(secondaryRow, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        root.addView(navigationBar, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-
-        statusText = new TextView(this);
-        statusText.setSingleLine(true);
-        statusText.setEllipsize(TextUtils.TruncateAt.END);
-        statusText.setTextSize(13);
-        statusText.setGravity(android.view.Gravity.CENTER_VERTICAL);
-        statusText.setPadding(dp(16), dp(6), dp(16), dp(6));
-        statusText.setContentDescription("Shield status");
-        root.addView(statusText, new LinearLayout.LayoutParams(
+        topBar.addView(shieldButton, new LinearLayout.LayoutParams(dp(78), dp(48)));
+        root.addView(topBar, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         progressBar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
@@ -348,19 +283,67 @@ public final class MainActivity extends Activity {
         webContainer = new FrameLayout(this);
         root.addView(webContainer, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1.0f));
+
+        // Persistent bottom navigation, similar to Chrome's mobile toolbar.
+        navigationBar = new LinearLayout(this);
+        navigationBar.setOrientation(LinearLayout.HORIZONTAL);
+        navigationBar.setGravity(android.view.Gravity.CENTER);
+        navigationBar.setPadding(dp(2), dp(2), dp(2), dp(2));
+
+        backButton = makeBottomButton("Back", "Back");
+        backButton.setOnClickListener(view -> goBack());
+        navigationBar.addView(backButton, navParams());
+
+        forwardButton = makeBottomButton("Forward", "Forward");
+        forwardButton.setOnClickListener(view -> goForward());
+        navigationBar.addView(forwardButton, navParams());
+
+        reloadButton = makeBottomButton("Reload", "Reload");
+        reloadButton.setOnClickListener(view -> reloadOrStop());
+        navigationBar.addView(reloadButton, navParams());
+
+        addressButton = makeBottomButton("Address", "Show address bar");
+        addressButton.setOnClickListener(view -> showAddressBar());
+        navigationBar.addView(addressButton, navParams());
+
+        tabsButton = makeBottomButton("Tabs 1", "Tabs");
+        tabsButton.setOnClickListener(view -> showTabs());
+        navigationBar.addView(tabsButton, navParams());
+
+        menuButton = makeBottomButton("Menu", "Open browser menu");
+        menuButton.setOnClickListener(view -> showMenu());
+        navigationBar.addView(menuButton, navParams());
+        root.addView(navigationBar, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         setContentView(root);
     }
 
-    private LinearLayout newNavigationRow() {
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(android.view.Gravity.CENTER);
-        row.setPadding(0, dp(2), 0, 0);
-        return row;
+    private void setTopBarVisible(boolean visible) {
+        if (topBar == null || topBarVisible == visible) return;
+        topBarVisible = visible;
+        topBar.setVisibility(visible ? View.VISIBLE : View.GONE);
+        if (!visible && addressBar != null) addressBar.clearFocus();
+    }
+
+    private void showAddressBar() {
+        setTopBarVisible(true);
+        if (addressBar != null) {
+            addressBar.requestFocus();
+            addressBar.selectAll();
+        }
+    }
+
+    private void onWebViewScroll(WebView webView, int scrollY, int oldScrollY) {
+        if (destroying || addressFocused || tabFor(webView) != activeTab) return;
+        if (scrollY <= dp(8) || scrollY < oldScrollY) {
+            setTopBarVisible(true);
+        } else if (scrollY > oldScrollY + dp(12)) {
+            setTopBarVisible(false);
+        }
     }
 
     private LinearLayout.LayoutParams navParams() {
-        return new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.0f);
+        return new LinearLayout.LayoutParams(0, dp(56), 1.0f);
     }
 
     private Button makeButton(String text, String description) {
@@ -378,6 +361,14 @@ public final class MainActivity extends Activity {
         return button;
     }
 
+    private Button makeBottomButton(String text, String description) {
+        Button button = makeButton(text, description);
+        button.setTextSize(11);
+        button.setMinWidth(0);
+        button.setPadding(dp(2), 0, dp(2), 0);
+        return button;
+    }
+
     private GradientDrawable roundedBackground(int fill, int stroke) {
         GradientDrawable background = new GradientDrawable();
         background.setCornerRadius(dp(10));
@@ -391,6 +382,12 @@ public final class MainActivity extends Activity {
         button.setBackground(roundedBackground(
                 dark ? Color.rgb(24, 32, 48) : Color.WHITE,
                 dark ? Color.rgb(45, 55, 75) : Color.rgb(215, 222, 230)));
+        button.setTextColor(dark ? Color.WHITE : Color.rgb(20, 25, 35));
+    }
+
+    private void styleBottomButton(Button button, boolean dark) {
+        if (button == null) return;
+        button.setBackgroundColor(Color.TRANSPARENT);
         button.setTextColor(dark ? Color.WHITE : Color.rgb(20, 25, 35));
     }
 
@@ -448,6 +445,8 @@ public final class MainActivity extends Activity {
         webView.addJavascriptInterface(new ShieldLiteBridge(webView), BRIDGE_NAME);
         CookieManager.getInstance().setAcceptThirdPartyCookies(webView, false);
         installDocumentStartScript(webView);
+        webView.setOnScrollChangeListener((view, scrollX, scrollY, oldScrollX, oldScrollY) ->
+                onWebViewScroll(webView, scrollY, oldScrollY));
         return webView;
     }
 
@@ -483,6 +482,7 @@ public final class MainActivity extends Activity {
             ((ViewGroup) activeTab.webView.getParent()).removeView(activeTab.webView);
         }
         activeTab = tab;
+        setTopBarVisible(true);
         webContainer.removeAllViews();
         webContainer.addView(tab.webView, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -506,7 +506,10 @@ public final class MainActivity extends Activity {
         tab.pageUrl = value;
         tab.title = BrowserData.displayUrl(value);
         lastPageUrl = value;
-        if (tab == activeTab && !addressFocused) addressBar.setText(value);
+        if (tab == activeTab) {
+            setTopBarVisible(true);
+            if (!addressFocused) addressBar.setText(value);
+        }
         if (!engineInitializationComplete) {
             tab.pendingUrl = value;
             updateNavigationState();
@@ -537,6 +540,7 @@ public final class MainActivity extends Activity {
 
     private void submitAddress() {
         if (activeTab == null) return;
+        setTopBarVisible(true);
         String url = data.urlFromInput(addressBar.getText().toString());
         addressBar.clearFocus();
         if (url == null) return;
@@ -555,6 +559,10 @@ public final class MainActivity extends Activity {
         if (activeTab != null && activeTab.webView.canGoForward()) activeTab.webView.goForward();
     }
 
+    private void goHome() {
+        if (activeTab != null) loadTabUrl(activeTab, HOME_URL);
+    }
+
     private void reloadOrStop() {
         if (activeTab == null) return;
         if (activeTab.webView.getProgress() < 100) activeTab.webView.stopLoading();
@@ -567,10 +575,9 @@ public final class MainActivity extends Activity {
         setButtonEnabled(backButton, hasTab && activeTab.webView.canGoBack());
         setButtonEnabled(forwardButton, hasTab && activeTab.webView.canGoForward());
         setButtonEnabled(reloadButton, hasTab);
-        setButtonEnabled(homeButton, hasTab);
+        setButtonEnabled(addressButton, hasTab);
         setButtonEnabled(shieldButton, hasTab);
         if (hasTab && !addressFocused) addressBar.setText(activeTab.url);
-        updateStatusText();
     }
 
     private void setButtonEnabled(Button button, boolean enabled) {
@@ -599,18 +606,6 @@ public final class MainActivity extends Activity {
         shieldButton.setContentDescription(enabled
                 ? "Shield is on for this site. Open Shield settings"
                 : "Shield is off for this site. Open Shield settings");
-        updateStatusText();
-    }
-
-    private void updateStatusText() {
-        if (statusText == null || adblock == null) return;
-        boolean enabled = activeTab != null && adblock.isProtectionEnabled(activeTab.pageUrl);
-        String state = activeTab == null ? "Shield unavailable"
-                : enabled ? "Shield ON" : "Shield OFF";
-        String summary = adblock.getSessionBlockedCount() + " blocked this session";
-        statusText.setText(state + " • " + summary);
-        statusText.setTextColor(shieldColor(enabled));
-        statusText.setContentDescription(state + ", " + summary);
     }
 
     private void applyTheme() {
@@ -634,16 +629,9 @@ public final class MainActivity extends Activity {
             }
         }
         getWindow().getDecorView().setSystemUiVisibility(systemUiVisibility);
-        if (headerBar != null) {
-            headerBar.setBackgroundColor(dark ? Color.rgb(15, 23, 42) : Color.rgb(229, 244, 237));
-        }
-        if (appTitle != null) {
-            appTitle.setTextColor(dark ? Color.rgb(119, 224, 181) : Color.rgb(0, 110, 75));
-        }
         if (topBar != null) topBar.setBackgroundColor(background);
-        if (navigationBar != null) navigationBar.setBackgroundColor(background);
-        if (statusText != null) {
-            statusText.setBackgroundColor(dark ? Color.rgb(17, 25, 40) : Color.rgb(232, 238, 244));
+        if (navigationBar != null) {
+            navigationBar.setBackgroundColor(dark ? Color.rgb(15, 23, 42) : Color.rgb(232, 238, 244));
         }
         if (addressBar != null) {
             addressBar.setTextColor(foreground);
@@ -653,9 +641,10 @@ public final class MainActivity extends Activity {
                     dark ? Color.rgb(45, 55, 75) : Color.rgb(215, 222, 230)));
             addressBar.setPadding(dp(12), dp(4), dp(12), dp(4));
         }
+        styleButton(shieldButton, dark);
         for (Button button : new Button[]{backButton, forwardButton, reloadButton,
-                homeButton, tabsButton, shieldButton, menuButton}) {
-            styleButton(button, dark);
+                addressButton, tabsButton, menuButton}) {
+            styleBottomButton(button, dark);
         }
         for (Tab tab : tabs) applyWebTheme(tab.webView);
         updateShieldButton();
@@ -937,7 +926,8 @@ public final class MainActivity extends Activity {
                 ? "Remove bookmark" : "Add bookmark";
         String[] items = {
                 "New tab", "Tabs", bookmarkAction, "Bookmarks", "History", "Downloads",
-                "Find in page", "Share", "Settings", "Update app", "Clear browsing data"
+                "Find in page", "Share", "Settings", "Update app", "Clear browsing data",
+                "Home", "Shield settings"
         };
         new AlertDialog.Builder(this)
                 .setTitle("ShieldLite")
@@ -975,6 +965,12 @@ public final class MainActivity extends Activity {
                             break;
                         case 10:
                             showClearDataDialog();
+                            break;
+                        case 11:
+                            goHome();
+                            break;
+                        case 12:
+                            showShield();
                             break;
                         default:
                             break;

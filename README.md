@@ -11,7 +11,7 @@ The app uses the `adblock-rust` engine through `io.github.mlm-games:adblock:0.1.
 - **AdGuard**: mobile-optimized Base, Tracking, Annoyances, and Social lists
 - **Fanboy**: Annoyance and Cookie Monster lists
 - **Brave-maintained lists**: unbreak, specific, social, Android-specific, first-party, regional first-party, first-party/CNAME-derived, cookie, and sugarcoat rules
-- **Additional blocking lists**: uBlock annoyances and Fanboy mobile-notification rules
+- **Additional blocking list**: Fanboy mobile-notification rules
 - **Site-specific fallback rules**: Brave/uBlock YouTube ad slots and Spotify ad elements/endpoints; normal Spotify playback streams are not blocked
 - **Safety/community lists**: URLhaus and Peter Lowe's converted adserver list
 

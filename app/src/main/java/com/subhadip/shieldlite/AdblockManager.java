@@ -205,7 +205,7 @@ public final class AdblockManager {
             "||wl.spotify.com^$image,script\n" +
             "||spotify.com/ads/\n" +
             "open.spotify.com###leaderboard-ad-element\n" +
-            "open.spotify.com##.ads-container\n" +
+            "spotify.com##.ads-container\n" +
             "open.spotify.com##[href^=\"https://adclick.g.doubleclick.net/\"]\n";
 
     public interface ReadyListener {

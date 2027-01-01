@@ -36,7 +36,9 @@ This is separate from **Update filter lists**, which refreshes the adblock rules
 ## Browser features
 
 - Native omnibox with URL detection and Google, DuckDuckGo, or Bing search
-- Multiple tabs, tab switcher, close-tab action, and new-window handling
+- Multiple tabs, incognito tabs, a Chrome-style tab switcher, and incognito-aware new windows
+- Incognito pages are excluded from browsing history and clearly labeled in the UI
+- Chrome-style title/URL rows for tabs, bookmarks, history, and downloads
 - Chrome-style collapsible address bar with a persistent bottom toolbar
 - Scroll down to hide the address bar; scroll up or tap Address to bring it back
 - Back, forward, reload/stop, tabs, menu, home, and Android back navigation

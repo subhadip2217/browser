@@ -20,6 +20,7 @@ import android.os.Message;
 import android.provider.Settings;
 import android.text.InputType;
 import android.view.KeyEvent;
+import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.inputmethod.EditorInfo;
@@ -41,8 +42,10 @@ import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
+import android.widget.ListView;
 import android.widget.ProgressBar;
 import android.widget.Spinner;
+import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.core.content.ContextCompat;
@@ -175,6 +178,97 @@ public final class MainActivity extends Activity {
         Tab(WebView webView, boolean privateTab) {
             this.webView = webView;
             this.privateTab = privateTab;
+        }
+    }
+
+    private static final class BrowserListItem {
+        final String title;
+        final String subtitle;
+        final String meta;
+        final boolean privateTab;
+        final boolean openable;
+        final Tab tab;
+        final BrowserData.Entry entry;
+
+        BrowserListItem(Tab tab) {
+            this.tab = tab;
+            this.entry = null;
+            this.privateTab = tab.privateTab;
+            this.openable = true;
+            this.title = tab.title == null || tab.title.trim().isEmpty()
+                    ? BrowserData.displayUrl(tab.url) : tab.title;
+            this.subtitle = BrowserData.displayUrl(tab.url);
+            this.meta = tab.privateTab ? "Incognito" : "Normal tab";
+        }
+
+        BrowserListItem(BrowserData.Entry entry) {
+            this(entry, true);
+        }
+
+        BrowserListItem(BrowserData.Entry entry, boolean openable) {
+            this.tab = null;
+            this.entry = entry;
+            this.privateTab = false;
+            this.openable = openable;
+            this.title = entry.title;
+            this.subtitle = BrowserData.displayUrl(entry.url);
+            this.meta = entry.time > 0L
+                    ? android.text.format.DateFormat.format("MMM d, h:mm a", entry.time).toString()
+                    : "";
+        }
+    }
+
+    private final class BrowserListAdapter extends ArrayAdapter<BrowserListItem> {
+        private AlertDialog dialog;
+
+        BrowserListAdapter(List<BrowserListItem> items) {
+            super(MainActivity.this, R.layout.list_item_browser, items);
+        }
+
+        void setDialog(AlertDialog dialog) {
+            this.dialog = dialog;
+        }
+
+        @Override
+        public View getView(int position, View convertView, ViewGroup parent) {
+            View row = convertView;
+            if (row == null) {
+                row = LayoutInflater.from(getContext()).inflate(
+                        R.layout.list_item_browser, parent, false);
+            }
+            BrowserListItem item = getItem(position);
+            if (item == null) return row;
+
+            boolean dark = data.isDarkMode();
+            int primary = dark ? Color.WHITE : Color.rgb(20, 25, 35);
+            int secondary = dark ? Color.rgb(176, 186, 204) : Color.rgb(90, 100, 115);
+            int metaColor = item.privateTab
+                    ? dark ? Color.rgb(197, 168, 255) : Color.rgb(103, 80, 164)
+                    : secondary;
+            TextView title = row.findViewById(R.id.item_title);
+            TextView subtitle = row.findViewById(R.id.item_subtitle);
+            TextView meta = row.findViewById(R.id.item_meta);
+            title.setText(item.title);
+            subtitle.setText(item.subtitle);
+            meta.setText(item.meta);
+            title.setTextColor(primary);
+            subtitle.setTextColor(secondary);
+            meta.setTextColor(metaColor);
+            row.setBackgroundColor(dark ? Color.rgb(24, 32, 48) : Color.WHITE);
+
+            Button close = row.findViewById(R.id.item_close);
+            close.setVisibility(item.tab == null ? View.GONE : View.VISIBLE);
+            close.setTextColor(primary);
+            close.setContentDescription(item.privateTab ? "Close incognito tab" : "Close tab");
+            if (item.tab == null) {
+                close.setOnClickListener(null);
+            } else {
+                close.setOnClickListener(view -> {
+                    closeTab(item.tab);
+                    if (dialog != null) dialog.dismiss();
+                });
+            }
+            return row;
         }
     }
 
@@ -482,7 +576,9 @@ public final class MainActivity extends Activity {
         }
         WebView webView = createWebView();
         Tab tab = new Tab(webView, privateTab);
+        tab.title = privateTab ? "Incognito" : "New tab";
         tabs.add(tab);
+        if (privateTab) showToast("Incognito tab opened — history is not saved");
         tabLookup.put(webView, tab);
         if (select) setActiveTab(tab);
         if (url != null && !url.isEmpty()) loadTabUrl(tab, url);
@@ -602,8 +698,20 @@ public final class MainActivity extends Activity {
 
     private void updateTabButton() {
         if (tabsButton == null) return;
-        tabsButton.setText("Tabs " + tabs.size());
-        tabsButton.setContentDescription(tabs.size() + " open tabs");
+        boolean incognito = activeTab != null && activeTab.privateTab;
+        tabsButton.setText(incognito ? "Incognito" : "Tabs " + tabs.size());
+        tabsButton.setContentDescription(incognito
+                ? "Incognito tab. Open tab switcher"
+                : tabs.size() + " open tabs");
+        if (addressBar != null) {
+            addressBar.setHint(incognito
+                    ? "Incognito tab — search or enter address"
+                    : "Search or enter address");
+        }
+        boolean dark = data != null && data.isDarkMode();
+        tabsButton.setTextColor(incognito
+                ? dark ? Color.rgb(197, 168, 255) : Color.rgb(103, 80, 164)
+                : dark ? Color.WHITE : Color.rgb(20, 25, 35));
     }
 
     private int shieldColor(boolean enabled) {
@@ -662,6 +770,7 @@ public final class MainActivity extends Activity {
         }
         for (Tab tab : tabs) applyWebTheme(tab.webView);
         updateShieldButton();
+        updateTabButton();
     }
 
     private void applyWebTheme(WebView webView) {
@@ -934,56 +1043,102 @@ public final class MainActivity extends Activity {
         pendingDownloadId = -1L;
     }
 
+    private void showBrowserList(String title, List<BrowserListItem> items,
+                                 String positiveText, Runnable positiveAction,
+                                 String neutralText, Runnable neutralAction) {
+        ListView listView = new ListView(this);
+        listView.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(360)));
+        listView.setDividerHeight(dp(1));
+        boolean dark = data.isDarkMode();
+        listView.setBackgroundColor(dark ? Color.rgb(17, 25, 40) : Color.rgb(245, 247, 250));
+        BrowserListAdapter adapter = new BrowserListAdapter(items);
+        listView.setAdapter(adapter);
+
+        AlertDialog.Builder builder = new AlertDialog.Builder(this)
+                .setTitle(title)
+                .setView(listView)
+                .setNegativeButton("Close", null);
+        if (positiveText != null) {
+            builder.setPositiveButton(positiveText, (ignored, which) -> {
+                if (positiveAction != null) positiveAction.run();
+            });
+        }
+        if (neutralText != null) {
+            builder.setNeutralButton(neutralText, (ignored, which) -> {
+                if (neutralAction != null) neutralAction.run();
+            });
+        }
+        AlertDialog dialog = builder.create();
+        adapter.setDialog(dialog);
+        listView.setOnItemClickListener((parent, view, position, id) -> {
+            BrowserListItem item = items.get(position);
+            if (item.tab == null && !item.openable) return;
+            dialog.dismiss();
+            if (item.tab != null) {
+                setActiveTab(item.tab);
+            } else if (item.entry != null && item.openable && activeTab != null) {
+                loadTabUrl(activeTab, item.entry.url);
+            }
+        });
+        dialog.show();
+    }
+
     private void showMenu() {
         String currentUrl = activeTab == null ? "" : activeTab.url;
         String bookmarkAction = currentUrl != null && data.isBookmarked(currentUrl)
                 ? "Remove bookmark" : "Add bookmark";
         String[] items = {
-                "New tab", "Tabs", bookmarkAction, "Bookmarks", "History", "Downloads",
-                "Find in page", "Share", "Settings", "Update app", "Clear browsing data",
-                "Home", "Shield settings"
+                "New tab", "New incognito tab", "Tabs", bookmarkAction, "Bookmarks", "History",
+                "Downloads", "Find in page", "Share", "Settings", "Update app",
+                "Clear browsing data", "Home", "Shield settings"
         };
         new AlertDialog.Builder(this)
                 .setTitle("ShieldLite")
                 .setItems(items, (dialog, which) -> {
-                    switch (which) {
-                        case 0:
+                    String action = items[which];
+                    switch (action) {
+                        case "New tab":
                             addTab(false, HOME_URL, true);
                             break;
-                        case 1:
+                        case "New incognito tab":
+                            addTab(true, HOME_URL, true);
+                            break;
+                        case "Tabs":
                             showTabs();
                             break;
-                        case 2:
+                        case "Add bookmark":
+                        case "Remove bookmark":
                             toggleBookmark();
                             break;
-                        case 3:
+                        case "Bookmarks":
                             showBookmarks();
                             break;
-                        case 4:
+                        case "History":
                             showHistory();
                             break;
-                        case 5:
+                        case "Downloads":
                             showDownloads();
                             break;
-                        case 6:
+                        case "Find in page":
                             showFindDialog();
                             break;
-                        case 7:
+                        case "Share":
                             shareCurrentPage();
                             break;
-                        case 8:
+                        case "Settings":
                             showSettings();
                             break;
-                        case 9:
+                        case "Update app":
                             checkForAppUpdate();
                             break;
-                        case 10:
+                        case "Clear browsing data":
                             showClearDataDialog();
                             break;
-                        case 11:
+                        case "Home":
                             goHome();
                             break;
-                        case 12:
+                        case "Shield settings":
                             showShield();
                             break;
                         default:
@@ -995,20 +1150,11 @@ public final class MainActivity extends Activity {
     }
 
     private void showTabs() {
-        List<String> labels = new ArrayList<>();
-        for (int i = 0; i < tabs.size(); i++) {
-            Tab tab = tabs.get(i);
-            labels.add((i + 1) + ". " + tab.title + "\n" + BrowserData.displayUrl(tab.url));
-        }
-        new AlertDialog.Builder(this)
-                .setTitle("Tabs (" + tabs.size() + ")")
-                .setItems(labels.toArray(new String[0]), (dialog, which) -> {
-                    if (which >= 0 && which < tabs.size()) setActiveTab(tabs.get(which));
-                })
-                .setPositiveButton("New tab", (dialog, which) -> addTab(false, HOME_URL, true))
-                .setNeutralButton("Close tab", (dialog, which) -> closeTab(activeTab))
-                .setNegativeButton("Cancel", null)
-                .show();
+        List<BrowserListItem> items = new ArrayList<>();
+        for (Tab tab : tabs) items.add(new BrowserListItem(tab));
+        showBrowserList("Tabs (" + tabs.size() + ")", items,
+                "New tab", () -> addTab(false, HOME_URL, true),
+                "Incognito", () -> addTab(true, HOME_URL, true));
     }
 
     private void closeTab(Tab tab) {
@@ -1016,7 +1162,7 @@ public final class MainActivity extends Activity {
         if (tabs.size() == 1) {
             tab.url = "";
             tab.pageUrl = "";
-            tab.title = "New tab";
+            tab.title = tab.privateTab ? "Incognito" : "New tab";
             tab.pendingUrl = null;
             if (!addressFocused) addressBar.setText("");
             tab.webView.loadUrl("about:blank");
@@ -1059,25 +1205,13 @@ public final class MainActivity extends Activity {
             showToast("No bookmarks yet");
             return;
         }
-        List<String> labels = new ArrayList<>();
-        for (BrowserData.Entry entry : bookmarks) {
-            labels.add(entry.title + "\n" + BrowserData.displayUrl(entry.url));
-        }
-        new AlertDialog.Builder(this)
-                .setTitle("Bookmarks")
-                .setItems(labels.toArray(new String[0]), (dialog, which) -> {
-                    if (which >= 0 && which < bookmarks.size() && activeTab != null) {
-                        loadTabUrl(activeTab, bookmarks.get(which).url);
-                    }
-                })
-                .setPositiveButton("Add current", (dialog, which) -> {
-                    if (activeTab != null) data.addBookmark(activeTab.title, activeTab.url);
-                })
-                .setNeutralButton("Remove current", (dialog, which) -> {
-                    if (activeTab != null) data.removeBookmark(activeTab.url);
-                })
-                .setNegativeButton("Close", null)
-                .show();
+        List<BrowserListItem> items = new ArrayList<>();
+        for (BrowserData.Entry entry : bookmarks) items.add(new BrowserListItem(entry));
+        showBrowserList("Bookmarks", items, "Add current", () -> {
+            if (activeTab != null) data.addBookmark(activeTab.title, activeTab.url);
+        }, "Remove current", () -> {
+            if (activeTab != null) data.removeBookmark(activeTab.url);
+        });
     }
 
     private void showHistory() {
@@ -1086,23 +1220,12 @@ public final class MainActivity extends Activity {
             showToast("No browsing history");
             return;
         }
-        List<String> labels = new ArrayList<>();
-        for (BrowserData.Entry entry : history) {
-            labels.add(entry.title + "\n" + BrowserData.displayUrl(entry.url));
-        }
-        new AlertDialog.Builder(this)
-                .setTitle("History")
-                .setItems(labels.toArray(new String[0]), (dialog, which) -> {
-                    if (which >= 0 && which < history.size() && activeTab != null) {
-                        loadTabUrl(activeTab, history.get(which).url);
-                    }
-                })
-                .setNeutralButton("Clear history", (dialog, which) -> {
-                    data.clearHistory();
-                    showToast("History cleared");
-                })
-                .setNegativeButton("Close", null)
-                .show();
+        List<BrowserListItem> items = new ArrayList<>();
+        for (BrowserData.Entry entry : history) items.add(new BrowserListItem(entry));
+        showBrowserList("History", items, null, null, "Clear history", () -> {
+            data.clearHistory();
+            showToast("History cleared");
+        });
     }
 
     private void showDownloads() {
@@ -1111,17 +1234,12 @@ public final class MainActivity extends Activity {
             showToast("No downloads yet");
             return;
         }
-        List<String> labels = new ArrayList<>();
-        for (BrowserData.Entry entry : downloads) labels.add(entry.title + "\n" + entry.url);
-        new AlertDialog.Builder(this)
-                .setTitle("Downloads")
-                .setItems(labels.toArray(new String[0]), null)
-                .setNeutralButton("Clear list", (dialog, which) -> {
-                    data.clearDownloads();
-                    showToast("Download list cleared");
-                })
-                .setNegativeButton("Close", null)
-                .show();
+        List<BrowserListItem> items = new ArrayList<>();
+        for (BrowserData.Entry entry : downloads) items.add(new BrowserListItem(entry, false));
+        showBrowserList("Downloads", items, null, null, "Clear list", () -> {
+            data.clearDownloads();
+            showToast("Download list cleared");
+        });
     }
 
     private void showShield() {
@@ -1843,7 +1961,8 @@ public final class MainActivity extends Activity {
         public boolean onCreateWindow(WebView view, boolean isDialog, boolean isUserGesture,
                                       Message resultMsg) {
             if (destroying) return false;
-            Tab tab = addTab(false, null, true);
+            Tab source = tabFor(view);
+            Tab tab = addTab(source != null && source.privateTab, null, true);
             if (tab == null) return false;
             WebView.WebViewTransport transport = (WebView.WebViewTransport) resultMsg.obj;
             transport.setWebView(tab.webView);

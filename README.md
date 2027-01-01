@@ -37,6 +37,7 @@ This is separate from **Update filter lists**, which refreshes the adblock rules
 
 - Native omnibox with URL detection and Google, DuckDuckGo, or Bing search
 - Multiple tabs, tab switcher, close-tab action, and new-window handling
+- Labeled browser toolbar with visible tab count and Shield status
 - Back, forward, reload/stop, home, and Android back navigation
 - Persistent browsing history and bookmarks
 - Downloads through Android Download Manager (HTTP/HTTPS downloads)

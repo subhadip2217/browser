@@ -25,6 +25,12 @@ Tap the Shield button to see the current site's protection state, session/lifeti
 
 YouTube-specific uBlock rules and supported cosmetic/scriptlet rules are included. This is a strong in-browser attempt at Brave/uBlock-style blocking, not a guarantee that every ad or anti-adblock mechanism will be stopped: WebView is not a full browser extension host, and sites can change their players, requests, or markup. Use the in-app filter update action if a site changes.
 
+## App and filter updates
+
+**Update app** is available in the main menu and **Settings**. It checks the repository's latest public GitHub release, shows the installed and latest versions, and offers to download the newer APK. After the download completes, Android's package installer opens for your confirmation. On Android 8.0+, you may need to allow installation from unknown sources first. The app does not silently replace itself.
+
+This is separate from **Update filter lists**, which refreshes the adblock rules without replacing the app.
+
 ## Browser features
 
 - Native omnibox with URL detection and Google, DuckDuckGo, or Bing search

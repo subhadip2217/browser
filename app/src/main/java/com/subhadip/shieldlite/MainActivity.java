@@ -4,8 +4,11 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.DownloadManager;
 import android.content.ActivityNotFoundException;
+import android.content.BroadcastReceiver;
+import android.content.ClipData;
 import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
@@ -13,6 +16,7 @@ import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.Message;
+import android.provider.Settings;
 import android.text.InputType;
 import android.view.KeyEvent;
 import android.view.View;
@@ -40,6 +44,8 @@ import android.widget.ProgressBar;
 import android.widget.Spinner;
 import android.widget.Toast;
 
+import androidx.core.content.ContextCompat;
+import androidx.core.content.FileProvider;
 import androidx.core.view.WindowCompat;
 import androidx.webkit.WebSettingsCompat;
 import androidx.webkit.WebViewCompat;
@@ -49,6 +55,7 @@ import org.mlm.adblock.BlockDecision;
 import org.mlm.adblock.RequestTypeMapper;
 
 import java.io.ByteArrayInputStream;
+import java.io.File;
 import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -66,6 +73,7 @@ public final class MainActivity extends Activity {
     private static final String HOME_URL = "https://www.google.com";
     private static final int MAX_TABS = 20;
     private static final int REQUEST_FILE_CHOOSER = 7301;
+    private static final int REQUEST_UNKNOWN_APP_SOURCES = 7302;
     private static final String BRIDGE_NAME = "__shieldlite_native__";
     private static final long INITIALIZATION_TIMEOUT_MS = 20000L;
 
@@ -127,6 +135,22 @@ public final class MainActivity extends Activity {
     private volatile String lastPageUrl = "";
     private String findQuery = "";
     private ValueCallback<Uri[]> filePathCallback;
+    private boolean updateCheckRunning;
+    private boolean updateReceiverRegistered;
+    private AppUpdateChecker.UpdateInfo pendingUpdate;
+    private long pendingDownloadId = -1L;
+    private File pendingApkFile;
+
+    private final BroadcastReceiver updateDownloadReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            if (intent == null || !DownloadManager.ACTION_DOWNLOAD_COMPLETE.equals(intent.getAction())) {
+                return;
+            }
+            long id = intent.getLongExtra(DownloadManager.EXTRA_DOWNLOAD_ID, -1L);
+            if (id == pendingDownloadId) onUpdateDownloadComplete(id);
+        }
+    };
 
     private final Runnable initializationTimeout = () -> {
         if (destroying || engineInitializationComplete) return;
@@ -155,6 +179,7 @@ public final class MainActivity extends Activity {
         WindowCompat.setDecorFitsSystemWindows(getWindow(), true);
         data = new BrowserData(this);
         adblock = new AdblockManager(this);
+        registerUpdateDownloadReceiver();
         buildUi();
         applyTheme();
         setupServiceWorker();
@@ -530,13 +555,266 @@ public final class MainActivity extends Activity {
         }
     }
 
+    private void registerUpdateDownloadReceiver() {
+        try {
+            ContextCompat.registerReceiver(this, updateDownloadReceiver,
+                    new IntentFilter(DownloadManager.ACTION_DOWNLOAD_COMPLETE),
+                    ContextCompat.RECEIVER_NOT_EXPORTED);
+            updateReceiverRegistered = true;
+        } catch (Throwable ignored) {
+            // onResume also checks the download status if receiver registration is unavailable.
+        }
+    }
+
+    private String currentVersionName() {
+        try {
+            String version = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+            return version == null || version.isEmpty() ? "unknown" : version;
+        } catch (Throwable ignored) {
+            return "unknown";
+        }
+    }
+
+    private boolean canInstallPackages() {
+        return Build.VERSION.SDK_INT < Build.VERSION_CODES.O || Settings.canRequestPackageInstalls();
+    }
+
+    private void checkForAppUpdate() {
+        if (updateCheckRunning) {
+            showToast("An update check is already running");
+            return;
+        }
+        updateCheckRunning = true;
+        showToast("Checking for updates…");
+        AppUpdateChecker.check(currentVersionName(), (update, error) -> runOnUiThread(() -> {
+            updateCheckRunning = false;
+            if (destroying) return;
+            if (error != null || update == null) {
+                showUpdateCheckError(error);
+            } else if (!update.newer) {
+                showUpToDate(update);
+            } else {
+                showUpdateAvailable(update);
+            }
+        }));
+    }
+
+    private void showUpdateCheckError(String error) {
+        String detail = error == null || error.trim().isEmpty()
+                ? "The update service could not be reached" : error;
+        new AlertDialog.Builder(this)
+                .setTitle("Update check failed")
+                .setMessage("Could not check for the latest ShieldLite version.\n" + detail
+                        + "\n\nYou can still open the releases page.")
+                .setPositiveButton("Open releases", (dialog, which) ->
+                        openExternal(AppUpdateChecker.RELEASES_PAGE))
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void showUpToDate(AppUpdateChecker.UpdateInfo update) {
+        String latest = update.tag == null || update.tag.isEmpty() ? "unknown" : update.tag;
+        new AlertDialog.Builder(this)
+                .setTitle("ShieldLite is up to date")
+                .setMessage("Installed version: " + currentVersionName()
+                        + "\nLatest release: " + latest)
+                .setPositiveButton("OK", null)
+                .setNeutralButton("Release page", (dialog, which) ->
+                        openExternal(update.releaseUrl))
+                .show();
+    }
+
+    private void showUpdateAvailable(AppUpdateChecker.UpdateInfo update) {
+        String latest = update.tag == null || update.tag.isEmpty() ? "latest release" : update.tag;
+        String message = "Installed version: " + currentVersionName()
+                + "\nLatest release: " + latest + "\n\n";
+        if (update.apkUrl.isEmpty()) {
+            message += "This release does not contain a downloadable APK. Open the release page to get it.";
+        } else {
+            message += "Download the latest APK and open Android's installer? You will confirm the installation.";
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("Update ShieldLite")
+                .setMessage(message)
+                .setPositiveButton(update.apkUrl.isEmpty() ? "Open release" : "Download & install",
+                        (dialog, which) -> {
+                            if (update.apkUrl.isEmpty()) openExternal(update.releaseUrl);
+                            else requestUpdateDownload(update);
+                        })
+                .setNeutralButton("Release page", (dialog, which) -> openExternal(update.releaseUrl))
+                .setNegativeButton("Later", null)
+                .show();
+    }
+
+    private void requestUpdateDownload(AppUpdateChecker.UpdateInfo update) {
+        if (update == null || update.apkUrl == null || update.apkUrl.isEmpty()) {
+            if (update != null) openExternal(update.releaseUrl);
+            return;
+        }
+        if (pendingDownloadId >= 0) {
+            showToast("An update download is already in progress");
+            return;
+        }
+        pendingUpdate = update;
+        pendingApkFile = null;
+        if (!canInstallPackages()) {
+            requestUnknownAppSources();
+        } else {
+            startApkDownload(update);
+        }
+    }
+
+    private void requestUnknownAppSources() {
+        if (canInstallPackages()) {
+            if (pendingDownloadId < 0 && pendingApkFile != null && pendingApkFile.isFile()) {
+                installDownloadedApk();
+            } else if (pendingUpdate != null) {
+                startApkDownload(pendingUpdate);
+            }
+            return;
+        }
+        try {
+            Intent intent = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    Uri.parse("package:" + getPackageName()));
+            startActivityForResult(intent, REQUEST_UNKNOWN_APP_SOURCES);
+        } catch (Throwable error) {
+            showToast("Allow unknown app installation in system settings, then try again");
+        }
+    }
+
+    private void startApkDownload(AppUpdateChecker.UpdateInfo update) {
+        if (update == null || pendingDownloadId >= 0) return;
+        File directory = getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
+        if (directory == null) {
+            showToast("Download storage is unavailable; open the release page instead");
+            clearPendingUpdate();
+            return;
+        }
+        if (!directory.exists() && !directory.mkdirs()) {
+            showToast("Could not create the update download folder");
+            clearPendingUpdate();
+            return;
+        }
+
+        String name = update.apkName == null || update.apkName.isEmpty()
+                ? "ShieldLite-update.apk" : update.apkName;
+        name = name.replaceAll("[^a-zA-Z0-9._-]", "_");
+        if (!name.toLowerCase(java.util.Locale.ROOT).endsWith(".apk")) name += ".apk";
+        File target = new File(directory, name);
+        if (target.exists() && !target.delete()) {
+            showToast("Could not replace the previous update file");
+            clearPendingUpdate();
+            return;
+        }
+
+        DownloadManager manager = (DownloadManager) getSystemService(Context.DOWNLOAD_SERVICE);
+        if (manager == null) {
+            showToast("Downloads are unavailable");
+            clearPendingUpdate();
+            return;
+        }
+
+        try {
+            DownloadManager.Request request = new DownloadManager.Request(Uri.parse(update.apkUrl));
+            request.setMimeType("application/vnd.android.package-archive");
+            request.addRequestHeader("User-Agent", "ShieldLite-App-Updater");
+            request.setTitle("ShieldLite update");
+            request.setDescription(update.tag);
+            request.setNotificationVisibility(
+                    DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED);
+            request.setAllowedOverMetered(true);
+            request.setAllowedOverRoaming(true);
+            request.setDestinationInExternalFilesDir(this, Environment.DIRECTORY_DOWNLOADS, name);
+            pendingApkFile = target;
+            pendingDownloadId = manager.enqueue(request);
+            showToast("Downloading ShieldLite " + update.tag + "…");
+        } catch (Throwable error) {
+            clearPendingUpdate();
+            showToast("Could not start the update download");
+        }
+    }
+
+    private void onUpdateDownloadComplete(long id) {
+        if (id != pendingDownloadId) return;
+        pendingDownloadId = -1L;
+        installDownloadedApk();
+    }
+
+    /** Covers devices where the download-complete receiver was not registered. */
+    private void checkPendingDownloadStatus() {
+        if (pendingDownloadId < 0) return;
+        DownloadManager manager = (DownloadManager) getSystemService(Context.DOWNLOAD_SERVICE);
+        if (manager == null) return;
+        android.database.Cursor cursor = null;
+        try {
+            cursor = manager.query(new DownloadManager.Query().setFilterById(pendingDownloadId));
+            if (cursor == null || !cursor.moveToFirst()) return;
+            int statusIndex = cursor.getColumnIndex(DownloadManager.COLUMN_STATUS);
+            if (statusIndex < 0) return;
+            int status = cursor.getInt(statusIndex);
+            if (status == DownloadManager.STATUS_FAILED
+                    || status == DownloadManager.STATUS_CANCELED) {
+                showToast("The update download failed; try again or use the release page");
+                clearPendingUpdate();
+            } else if (status == DownloadManager.STATUS_SUCCESSFUL) {
+                pendingDownloadId = -1L;
+                installDownloadedApk();
+            }
+        } catch (Throwable ignored) {
+            // Keep the pending download so a later resume can retry the status check.
+        } finally {
+            if (cursor != null) cursor.close();
+        }
+    }
+
+    private void installDownloadedApk() {
+        if (destroying) return;
+        File file = pendingApkFile;
+        if (file == null || !file.isFile() || file.length() == 0L) {
+            showToast("The update download is incomplete");
+            clearPendingUpdate();
+            return;
+        }
+        if (!canInstallPackages()) {
+            requestUnknownAppSources();
+            return;
+        }
+
+        try {
+            Uri uri = FileProvider.getUriForFile(this, getPackageName() + ".fileprovider", file);
+            Intent intent = new Intent(Intent.ACTION_VIEW);
+            intent.setDataAndType(uri, "application/vnd.android.package-archive");
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            intent.setClipData(ClipData.newRawUri("ShieldLite update", uri));
+            startActivity(intent);
+            showToast("Confirm the update in the installer");
+            clearPendingUpdate();
+        } catch (Throwable error) {
+            AppUpdateChecker.UpdateInfo update = pendingUpdate;
+            clearPendingUpdate();
+            String releaseUrl = update == null ? AppUpdateChecker.RELEASES_PAGE : update.releaseUrl;
+            new AlertDialog.Builder(this)
+                    .setTitle("Installer unavailable")
+                    .setMessage("Android could not open the package installer. You can download the APK from the release page instead.")
+                    .setPositiveButton("Open release page", (dialog, which) -> openExternal(releaseUrl))
+                    .setNegativeButton("Cancel", null)
+                    .show();
+        }
+    }
+
+    private void clearPendingUpdate() {
+        pendingUpdate = null;
+        pendingApkFile = null;
+        pendingDownloadId = -1L;
+    }
+
     private void showMenu() {
         String currentUrl = activeTab == null ? "" : activeTab.url;
         String bookmarkAction = currentUrl != null && data.isBookmarked(currentUrl)
                 ? "Remove bookmark" : "Add bookmark";
         String[] items = {
                 "New tab", "Tabs", bookmarkAction, "Bookmarks", "History", "Downloads",
-                "Find in page", "Share", "Settings", "Clear browsing data"
+                "Find in page", "Share", "Settings", "Update app", "Clear browsing data"
         };
         new AlertDialog.Builder(this)
                 .setTitle("ShieldLite")
@@ -570,6 +848,9 @@ public final class MainActivity extends Activity {
                             showSettings();
                             break;
                         case 9:
+                            checkForAppUpdate();
+                            break;
+                        case 10:
                             showClearDataDialog();
                             break;
                         default:
@@ -814,6 +1095,11 @@ public final class MainActivity extends Activity {
             });
         });
         layout.addView(update);
+
+        Button appUpdate = new Button(this);
+        appUpdate.setText("Update app");
+        appUpdate.setOnClickListener(view -> checkForAppUpdate());
+        layout.addView(appUpdate);
 
         Button clear = new Button(this);
         clear.setText("Clear browsing data");
@@ -1235,6 +1521,7 @@ public final class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         for (Tab tab : tabs) tab.webView.onResume();
+        checkPendingDownloadStatus();
     }
 
     @Override
@@ -1248,6 +1535,14 @@ public final class MainActivity extends Activity {
     protected void onDestroy() {
         destroying = true;
         mainHandler.removeCallbacks(initializationTimeout);
+        if (updateReceiverRegistered) {
+            try {
+                unregisterReceiver(updateDownloadReceiver);
+            } catch (Throwable ignored) {
+            }
+            updateReceiverRegistered = false;
+        }
+        clearPendingUpdate();
         if (filePathCallback != null) {
             filePathCallback.onReceiveValue(null);
             filePathCallback = null;
@@ -1268,6 +1563,17 @@ public final class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent intent) {
         super.onActivityResult(requestCode, resultCode, intent);
+        if (requestCode == REQUEST_UNKNOWN_APP_SOURCES) {
+            if (!canInstallPackages()) {
+                showToast("Allow unknown app installation to update ShieldLite");
+                clearPendingUpdate();
+            } else if (pendingDownloadId < 0 && pendingApkFile != null && pendingApkFile.isFile()) {
+                installDownloadedApk();
+            } else if (pendingUpdate != null) {
+                startApkDownload(pendingUpdate);
+            }
+            return;
+        }
         if (requestCode != REQUEST_FILE_CHOOSER || filePathCallback == null) return;
         Uri[] results = null;
         if (resultCode == RESULT_OK && intent != null) {
